@@ -257,8 +257,12 @@ Ideal-case times (the "speed of light"; real code is slower):
 | Chip | Prefix (compute) | Suffix ×10 (bandwidth) | Ideal total |
 |---|---|---|---|
 | RTX 3080 | ~76 ms | ~8 ms | **~85 ms** |
+| RTX 3080, *measured* (Phase 1) | 120.6 ms | 40.8 ms | **161.4 ms** |
 | TPU v5e | ~23 ms | ~8 ms | **~31 ms** |
 | TPU v6e | ~5 ms | ~4 ms | **~9 ms** |
+
+The measured row comes from Phase 1 ([docs/phase1-baseline.md](phase1-baseline.md)). The prefix is 1.6× its
+ideal, the suffix 5.1×, so the denoising loop has the most waste relative to its ideal.
 
 What this tells us:
 
