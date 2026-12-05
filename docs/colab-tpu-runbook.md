@@ -39,7 +39,8 @@ Expected: `README.md  docs  reference ...`
 %env UV_NO_SYNC=1
 %env JAX_PLATFORMS=tpu
 %env EXPECT_PLATFORM=tpu
-%env PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+import os
+os.environ["PATH"] = "/root/.local/bin:" + os.environ["PATH"]  # where uv installs itself; keeps Colab's own PATH
 ```
 `UV_NO_SYNC=1` matters: without it, `uv run` re-installs the CUDA build of JAX and the TPU disappears.
 
