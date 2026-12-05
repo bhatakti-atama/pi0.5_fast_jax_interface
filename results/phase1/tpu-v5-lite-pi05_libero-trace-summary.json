@@ -1,0 +1,100 @@
+{
+  "span_source": "device XLA Modules",
+  "n_calls": 5,
+  "wall_ms_per_call": 51.595940265599985,
+  "busy_ms_per_call": 51.59406023520045,
+  "idle_ms_per_call": 0.0018800303995376454,
+  "kernels_per_call": 6699.0,
+  "top_kernels": [
+    {
+      "family": "fusion",
+      "ms_per_call": 31.602256165599403,
+      "count_per_call": 2830.0,
+      "pct_of_kernel_time": 61.25173328389974
+    },
+    {
+      "family": "dynamic-slice_bitcast_fusion",
+      "ms_per_call": 11.62667750119992,
+      "count_per_call": 558.0,
+      "pct_of_kernel_time": 22.534914771579817
+    },
+    {
+      "family": "bitcast_add_fusion",
+      "ms_per_call": 6.7725196092,
+      "count_per_call": 21.0,
+      "pct_of_kernel_time": 13.126549021973323
+    },
+    {
+      "family": "convert_reduce_fusion",
+      "ms_per_call": 0.8217516587999982,
+      "count_per_call": 499.0,
+      "pct_of_kernel_time": 1.5927253157706625
+    },
+    {
+      "family": "add_bitcast_fusion",
+      "ms_per_call": 0.21547746960000014,
+      "count_per_call": 360.0,
+      "pct_of_kernel_time": 0.4176400706160938
+    },
+    {
+      "family": "dynamic-slice_reduce_fusion",
+      "ms_per_call": 0.14654870559999966,
+      "count_per_call": 243.0,
+      "pct_of_kernel_time": 0.2840418159220901
+    },
+    {
+      "family": "divide_cosine_fusion",
+      "ms_per_call": 0.09316853160000185,
+      "count_per_call": 198.0,
+      "pct_of_kernel_time": 0.18057995663701876
+    },
+    {
+      "family": "copy",
+      "ms_per_call": 0.07082892199999999,
+      "count_per_call": 11.0,
+      "pct_of_kernel_time": 0.1372811553832252
+    },
+    {
+      "family": "convert_bitcast_fusion",
+      "ms_per_call": 0.06435362719999958,
+      "count_per_call": 180.0,
+      "pct_of_kernel_time": 0.12473068974729404
+    },
+    {
+      "family": "multiply_reduce_fusion",
+      "ms_per_call": 0.038986140400000036,
+      "count_per_call": 30.0,
+      "pct_of_kernel_time": 0.07556323387280464
+    },
+    {
+      "family": "and_bitcast_fusion",
+      "ms_per_call": 0.024251609199999975,
+      "count_per_call": 18.0,
+      "pct_of_kernel_time": 0.04700465342220584
+    },
+    {
+      "family": "add_convert_fusion",
+      "ms_per_call": 0.01801345279999999,
+      "count_per_call": 36.0,
+      "pct_of_kernel_time": 0.03491381123695758
+    },
+    {
+      "family": "slice",
+      "ms_per_call": 0.01541225,
+      "count_per_call": 3.0,
+      "pct_of_kernel_time": 0.02987214018385191
+    },
+    {
+      "family": "slice_reduce_fusion",
+      "ms_per_call": 0.014316907199999951,
+      "count_per_call": 362.0,
+      "pct_of_kernel_time": 0.027749138437126137
+    },
+    {
+      "family": "while",
+      "ms_per_call": 0.009568012000883573,
+      "count_per_call": 15.0,
+      "pct_of_kernel_time": 0.018544793639551103
+    }
+  ]
+}
