@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "device_kind": "NVIDIA GeForce RTX 3080",
+    "platform": "gpu",
+    "jax_version": "0.5.3",
+    "jaxlib_version": "0.5.3",
+    "openpi_commit": "215abfb217dbac7d5f1273282331b9b1866c0479",
+    "project_commit": "2220e2975d94c272328b2f41187c6030028e6280",
+    "xla_flags": "",
+    "libtpu_init_args": "",
+    "date_utc": "2026-12-05T03:29:14+00:00",
+    "config": "pi05_libero",
+    "label": "run-to-run"
+  },
+  "results": {
+    "worst_max_abs": 0.0048828125,
+    "worst_rel_l2": 0.0032535606041060486,
+    "mean_rel_l2": 0.0023832688777063035,
+    "note": "Same GPU, two separate processes, identical inputs+noise, default XLA flags. Also tried n=4 with --xla_gpu_autotune_level=0 (worst 0.00195) and --xla_gpu_deterministic_ops=true (worst 0.00515): neither removes it."
+  }
+}
