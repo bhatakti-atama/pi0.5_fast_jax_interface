@@ -15,7 +15,9 @@ Upload the resulting `pi05-engine.tar.gz` to Google Drive in a folder named `pi0
 
 ## Cells
 
-Open a new Colab notebook. **Runtime → Change runtime type → TPU** (pick v5e-1 if offered), then run in order.
+Open a new Colab notebook. **Runtime → Change runtime type → v5e-1 TPU** (the design target; v6e-1 also
+works but uses compute units faster), then run in order. Getting a TPU machine can take a few minutes:
+the first cell waits until the top-right corner shows the runtime is connected.
 
 **Cell 1: which TPU did we get?**
 ```python
@@ -98,3 +100,10 @@ Then ask Claude to run Task 10's GPU-vs-TPU comparison and finish the write-up.
 - `jax.devices()` shows CPU, not TPU: check cell 3 ran, then re-run cell 4.
 - Out of memory on TPU: note the TPU type (from cell 1). π0.5 needs ~6.6 GB, so anything with ≥ 16 GB HBM should fit.
 - No TPU runtime available: try later, or wait for TRC. Phase 1's 3080 results stand on their own.
+- `CommandException: Downloading this composite object requires integrity checking with CRC32c`: the
+  tarball predates the download fix (Phase 1 commit after 77a751f). Re-run `pack.sh`, upload again, and
+  delete `~/.cache/openpi/openpi-assets/checkpoints/*.partial` and `*.lock` before retrying.
+- `Failed to build labmaze` with `Using Python 3.13 environment at: /usr` in cell 4: the tarball predates
+  the setup-script fix. Re-running cell 4 works (step 3 is skipped once openpi's environment exists).
+- Trace summary says `busy 0.0 ms, kernels/call 0`: the tarball predates TPU trace support. The trace
+  itself is fine; summarize it on the desktop after bringing results home.

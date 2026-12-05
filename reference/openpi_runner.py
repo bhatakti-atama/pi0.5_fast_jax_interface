@@ -36,6 +36,13 @@ from openpi.training import config as _config  # noqa: E402
 for _proto in ("gs", "gcs"):
     fsspec.config.conf.setdefault(_proto, {})["token"] = "anon"
 
+# openpi downloads its own bucket with gsutil whenever gsutil is installed. Colab has
+# gsutil but not its compiled crcmod module, and then gsutil refuses the checkpoints'
+# large multi-part files ("requires integrity checking with CRC32c"). Always use the
+# anonymous gcsfs path above instead: it works on every machine and keeps downloads
+# identical between the desktop and Colab.
+download._download_gsutil = download._download_fsspec
+
 
 _original_restore_params = _model.restore_params
 

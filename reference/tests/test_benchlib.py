@@ -68,3 +68,14 @@ def test_collect_metadata_keys():
         "device_kind", "platform", "jax_version", "jaxlib_version", "openpi_commit",
         "project_commit", "xla_flags", "date_utc", "config", "label",
     }
+
+
+def test_commit_from_archive_file(tmp_path):
+    from benchlib import _commit_from_archive_file
+
+    f = tmp_path / "COMMIT"
+    assert _commit_from_archive_file(f) == "unknown"  # missing
+    f.write_text("$Format:%H$\n")  # placeholder: a checkout, not an archive
+    assert _commit_from_archive_file(f) == "unknown"
+    f.write_text("35bb36df7ef3cb83370fbad09c762d55e8b7f948\n")  # filled in by git archive
+    assert _commit_from_archive_file(f) == "35bb36df7ef3cb83370fbad09c762d55e8b7f948"

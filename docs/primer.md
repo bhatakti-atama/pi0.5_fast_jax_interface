@@ -259,10 +259,13 @@ Ideal-case times (the "speed of light"; real code is slower):
 | RTX 3080 | ~76 ms | ~8 ms | **~85 ms** |
 | RTX 3080, *measured* (Phase 1) | 120.6 ms | 40.8 ms | **161.4 ms** |
 | TPU v5e | ~23 ms | ~8 ms | **~31 ms** |
+| TPU v5e, *measured* (Phase 1) | 36.7 ms | 16.0 ms | **52.7 ms** |
 | TPU v6e | ~5 ms | ~4 ms | **~9 ms** |
 
 The measured row comes from Phase 1 ([docs/phase1-baseline.md](phase1-baseline.md)). The prefix is 1.6× its
-ideal, the suffix 5.1×, so the denoising loop has the most waste relative to its ideal.
+ideal, the suffix 5.1×, so the denoising loop has the most waste relative to its ideal. On the v5e the prefix is
+1.6× its ideal and the suffix 2.1×; the provisional 30 ms target is about the v5e's ideal for today's
+workload, so the engine has to do less work as well as waste less time.
 
 What this tells us:
 

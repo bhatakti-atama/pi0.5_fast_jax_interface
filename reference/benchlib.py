@@ -101,6 +101,21 @@ def _git_commit(repo: Path) -> str:
         return "unknown"
 
 
+def _commit_from_archive_file(path: Path) -> str:
+    """Commit hash written into reference/COMMIT by `git archive` (see .gitattributes).
+
+    Colab runs from a tarball made by reference/colab/pack.sh, which has no .git
+    folder, so `git rev-parse` can't name the commit. git archive's `export-subst`
+    replaces the file's `$Format:%H$` placeholder with the real hash instead.
+    """
+    try:
+        text = path.read_text().strip()
+    except OSError:
+        return "unknown"
+    is_hash = len(text) == 40 and all(c in "0123456789abcdef" for c in text)
+    return text if is_hash else "unknown"
+
+
 def collect_metadata(config: str, label: str) -> dict[str, str]:
     """Everything needed to tell later whether two numbers are comparable."""
     dev = jax.devices()[0]
@@ -110,7 +125,11 @@ def collect_metadata(config: str, label: str) -> dict[str, str]:
         "jax_version": jax.__version__,
         "jaxlib_version": jaxlib.__version__,
         "openpi_commit": _git_commit(_PROJECT_ROOT / "third_party" / "openpi"),
-        "project_commit": _git_commit(_PROJECT_ROOT),
+        "project_commit": (
+            _git_commit(_PROJECT_ROOT)
+            if (_PROJECT_ROOT / ".git").exists()
+            else _commit_from_archive_file(_PROJECT_ROOT / "reference" / "COMMIT")
+        ),
         "xla_flags": os.environ.get("XLA_FLAGS", ""),
         "libtpu_init_args": os.environ.get("LIBTPU_INIT_ARGS", ""),
         "date_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),

@@ -4,11 +4,18 @@ Run:
   uv run --project third_party/openpi python reference/trace_summary.py <path/to/perfetto_trace.json.gz>
 
 Reads the Chrome/Perfetto JSON trace written by trace_openpi.py. For each
-`infer_i` span on the host it measures:
+inference it measures:
 - busy: time the device was running at least one kernel,
 - idle: wall time minus busy (gaps where the device waited on the host),
 - kernel count,
 and lists the kernel families that take the most total time.
+
+Where "each inference" comes from depends on the device:
+- GPU: the host's `infer_i` annotations. GPU kernel timestamps share the host clock.
+- TPU: the device's own "XLA Modules" events (one per compiled-program run). TPU
+  timestamps use the TPU's clock, offset from the host's, so host spans can't be used.
+  TPU ops also nest (a `while` op contains its body's ops), so each op is credited
+  only with its own time, excluding the ops inside it, to avoid counting time twice.
 """
 
 from __future__ import annotations
@@ -45,17 +52,62 @@ def _union_length(intervals: list[tuple[float, float]]) -> float:
     return total
 
 
+def _exclusive_durations(ops: list[dict]) -> list[float]:
+    """Each op's own time: its duration minus the time covered by ops nested inside it.
+
+    `ops` are events from one timeline row. An op nests inside another if it starts
+    and ends within it (how the TPU profiler draws a `while` op and its body).
+    """
+    order = sorted(range(len(ops)), key=lambda i: (ops[i]["ts"], -ops[i]["dur"]))
+    own = [float(op["dur"]) for op in ops]
+    stack: list[int] = []  # ops that are still "open" at the current time
+    for i in order:
+        start = ops[i]["ts"]
+        while stack and ops[stack[-1]]["ts"] + ops[stack[-1]]["dur"] <= start:
+            stack.pop()
+        if stack:
+            parent = stack[-1]
+            end = min(start + ops[i]["dur"], ops[parent]["ts"] + ops[parent]["dur"])
+            own[parent] -= end - start
+        stack.append(i)
+    return own
+
+
 def summarize(events: list[dict], span_prefix: str = "infer_", top_n: int = 10) -> dict:
     procs = {e["pid"]: e["args"]["name"] for e in events if e.get("ph") == "M" and e.get("name") == "process_name"}
     device_pids = {pid for pid, name in procs.items() if name.startswith("/device:")}
-    spans = sorted(
-        (e["ts"], e["ts"] + e["dur"])
+    threads = {
+        (e["pid"], e.get("tid")): e["args"]["name"]
         for e in events
-        if e.get("ph") == "X" and e["pid"] not in device_pids and e.get("name", "").startswith(span_prefix)
-    )
+        if e.get("ph") == "M" and e.get("name") == "thread_name" and e["pid"] in device_pids
+    }
+    module_rows = {key for key, name in threads.items() if name == "XLA Modules"}
+    op_rows = {key for key, name in threads.items() if name == "XLA Ops"}
+
+    if module_rows:  # TPU: use the device's own program runs as the per-inference spans
+        span_source = "device XLA Modules"
+        spans = sorted(
+            (e["ts"], e["ts"] + e["dur"])
+            for e in events
+            if e.get("ph") == "X" and (e["pid"], e.get("tid")) in module_rows
+        )
+        kernels = [e for e in events if e.get("ph") == "X" and (e["pid"], e.get("tid")) in op_rows]
+        own_time = []
+        for row in op_rows:
+            row_ops = [k for k in kernels if (k["pid"], k.get("tid")) == row]
+            own_time.extend(zip(map(id, row_ops), _exclusive_durations(row_ops)))
+        own = dict(own_time)
+    else:  # GPU: host annotations; kernels share the host clock
+        span_source = "host annotations"
+        spans = sorted(
+            (e["ts"], e["ts"] + e["dur"])
+            for e in events
+            if e.get("ph") == "X" and e["pid"] not in device_pids and e.get("name", "").startswith(span_prefix)
+        )
+        kernels = [e for e in events if e.get("ph") == "X" and e["pid"] in device_pids]
+        own = {id(k): k["dur"] for k in kernels}
     if not spans:
-        raise ValueError(f"no host spans named {span_prefix}* in trace")
-    kernels = [e for e in events if e.get("ph") == "X" and e["pid"] in device_pids]
+        raise ValueError(f"no inference spans in trace (looked for {span_source})")
 
     busy = idle = count = 0.0
     family_time: dict[str, float] = defaultdict(float)
@@ -68,7 +120,7 @@ def summarize(events: list[dict], span_prefix: str = "infer_", top_n: int = 10) 
         count += len(inside)
         for k in inside:
             fam = kernel_family(k["name"])
-            family_time[fam] += k["dur"]
+            family_time[fam] += own[id(k)]
             family_count[fam] += 1
 
     n = len(spans)
@@ -76,6 +128,7 @@ def summarize(events: list[dict], span_prefix: str = "infer_", top_n: int = 10) 
     top = sorted(family_time, key=family_time.get, reverse=True)[:top_n]
     us_to_ms = 1 / 1000  # trace timestamps are in microseconds
     return {
+        "span_source": span_source,
         "n_calls": n,
         "wall_ms_per_call": sum(e - s for s, e in spans) / n * us_to_ms,
         "busy_ms_per_call": busy / n * us_to_ms,
@@ -100,6 +153,7 @@ def main(argv: list[str] | None = None) -> dict:
     p.add_argument("--json-out", type=Path, default=None)
     args = p.parse_args(argv)
     s = summarize(load_trace_events(args.trace), top_n=args.top)
+    print(f"spans from: {s['span_source']}")
     print(f"calls: {s['n_calls']}  wall {s['wall_ms_per_call']:.1f} ms  busy {s['busy_ms_per_call']:.1f} ms  "
           f"idle {s['idle_ms_per_call']:.1f} ms  kernels/call {s['kernels_per_call']:.0f}")
     for t in s["top_kernels"]:
