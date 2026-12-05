@@ -23,7 +23,10 @@ git -C third_party/openpi submodule update -q --init --recursive
 
 echo "== 3/4 openpi environment"
 if [ ! -x third_party/openpi/.venv/bin/python ]; then
-  (cd third_party/openpi && GIT_LFS_SKIP_SMUDGE=1 uv sync && GIT_LFS_SKIP_SMUDGE=1 uv pip install -e .)
+  # --python pins the install to openpi's .venv: Colab configures uv to target its system Python
+  # (/usr, Python 3.13) by default, where openpi's simulator dependencies fail to build.
+  (cd third_party/openpi && GIT_LFS_SKIP_SMUDGE=1 uv sync \
+    && GIT_LFS_SKIP_SMUDGE=1 uv pip install --python .venv/bin/python -e .)
 fi
 
 echo "== 4/4 swap CUDA JAX for TPU JAX"
