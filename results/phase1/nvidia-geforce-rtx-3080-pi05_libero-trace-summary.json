@@ -1,0 +1,99 @@
+{
+  "n_calls": 5,
+  "wall_ms_per_call": 163.10217120000002,
+  "busy_ms_per_call": 157.30978099999004,
+  "idle_ms_per_call": 5.792390200009965,
+  "kernels_per_call": 7749.0,
+  "top_kernels": [
+    {
+      "family": "gemm_fusion_dot",
+      "ms_per_call": 51.17196779999952,
+      "count_per_call": 1776.0,
+      "pct_of_kernel_time": 32.500262272175
+    },
+    {
+      "family": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_nn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_nn_align8::Params)",
+      "ms_per_call": 21.83561220000001,
+      "count_per_call": 18.0,
+      "pct_of_kernel_time": 13.868200772484485
+    },
+    {
+      "family": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x5_nn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x5_nn_align8::Params)",
+      "ms_per_call": 20.954160400000017,
+      "count_per_call": 18.0,
+      "pct_of_kernel_time": 13.308374447410449
+    },
+    {
+      "family": "loop_slice_fusion",
+      "ms_per_call": 16.86723799999996,
+      "count_per_call": 559.0,
+      "pct_of_kernel_time": 10.712694515671926
+    },
+    {
+      "family": "MemcpyD2D",
+      "ms_per_call": 16.698115800000124,
+      "count_per_call": 958.0,
+      "pct_of_kernel_time": 10.605281881521826
+    },
+    {
+      "family": "loop_convert_fusion",
+      "ms_per_call": 5.670038000000035,
+      "count_per_call": 1109.0,
+      "pct_of_kernel_time": 3.6011459010806592
+    },
+    {
+      "family": "fusion",
+      "ms_per_call": 5.284088999999954,
+      "count_per_call": 685.0,
+      "pct_of_kernel_time": 3.35602255986558
+    },
+    {
+      "family": "ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_64x3_nn",
+      "ms_per_call": 4.738914200000004,
+      "count_per_call": 81.0,
+      "pct_of_kernel_time": 3.0097719709996373
+    },
+    {
+      "family": "input_reduce_fusion",
+      "ms_per_call": 4.305429799999997,
+      "count_per_call": 292.0,
+      "pct_of_kernel_time": 2.7344580189163485
+    },
+    {
+      "family": "loop_transpose_fusion",
+      "ms_per_call": 2.5111338000000107,
+      "count_per_call": 381.0,
+      "pct_of_kernel_time": 1.5948674754798964
+    },
+    {
+      "family": "loop_dynamic_slice_fusion",
+      "ms_per_call": 1.9935611999999994,
+      "count_per_call": 81.0,
+      "pct_of_kernel_time": 1.2661475538494438
+    },
+    {
+      "family": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tt",
+      "ms_per_call": 1.5122096000000007,
+      "count_per_call": 18.0,
+      "pct_of_kernel_time": 0.9604322585871192
+    },
+    {
+      "family": "input_concatenate_fusion",
+      "ms_per_call": 1.4719304000000235,
+      "count_per_call": 588.0,
+      "pct_of_kernel_time": 0.934850194414229
+    },
+    {
+      "family": "loop_add_fusion",
+      "ms_per_call": 0.3905848000000016,
+      "count_per_call": 290.0,
+      "pct_of_kernel_time": 0.24806762345233066
+    },
+    {
+      "family": "void cublasLt::splitKreduce_kernel<32, 16, int, __nv_bfloat16, __nv_bfloat16, float, false, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, true, false, false>(cublasLt::cublasSplitKParams<float>, __nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, float const*, float const*, __nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, void*, long, float*, int*, float*, float const*, float const*, float const*, float const*)",
+      "ms_per_call": 0.3464542000000005,
+      "count_per_call": 81.0,
+      "pct_of_kernel_time": 0.22003946397575694
+    }
+  ]
+}
