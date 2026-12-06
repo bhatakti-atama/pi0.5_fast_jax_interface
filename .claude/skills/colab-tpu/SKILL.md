@@ -10,13 +10,22 @@ re-run after a disconnect, and to produce results in the same format as local ru
 
 ## Facts to work from
 
-- The free-tier TPU type isn't guaranteed. It's reportedly a **v5e-1** (1 chip, 16 GB HBM, 128 MiB VMEM),
-  but availability varies. The first cell always prints `jax.devices()`, and the device kind goes into every result.
+- The TPU type isn't guaranteed. Phase 1 ran on a **v5e-1** (1 chip, 16 GB HBM, 128 MiB VMEM; device kind
+  `TPU v5 lite`); the user's plan also offers v6e-1. Getting a machine can take minutes. The first cell always
+  prints `jax.devices()`, and the device kind goes into every result.
 - Sessions disconnect and the disk is wiped. Anything worth keeping goes to Google Drive (`drive.mount`)
   at the end of each step, not only at the end of the session.
 - openpi pins `jax[cuda12]==0.5.3`. On TPU, replace it with `jax[tpu]==0.5.3` inside openpi's uv env, remove
   `jax-cuda12-*` packages, and set `JAX_PLATFORMS=tpu`. Engine and lab environments use their own (newer)
   JAX with the `[tpu]` extra.
+- Learned in Phase 1 (all handled in the repo now; keep them handled in new scripts):
+  - Colab configures uv to target its system Python (`/usr`, 3.13). Always pass `--python <venv>/bin/python`
+    to `uv pip` and `--project` to `uv run`, and set `UV_NO_SYNC=1` so openpi's lockfile doesn't reinstall CUDA JAX.
+  - Colab's `gsutil` lacks compiled `crcmod` and refuses large multi-part GCS objects. Download through
+    anonymous gcsfs (`reference/openpi_runner.py` does this for openpi's checkpoints).
+  - TPU profiler traces use the TPU's own clock, offset from the host's. Time inferences by the device's
+    "XLA Modules" events (`reference/trace_summary.py`).
+  - Tarballs from `reference/colab/pack.sh` carry the commit in `reference/COMMIT`, so results record it.
 - TPU-only Pallas features (VMEM scratch, `pltpu`, `dimension_semantics`) should already pass in
   `interpret=True` locally before the Colab run (see the `pallas-kernel` skill).
 

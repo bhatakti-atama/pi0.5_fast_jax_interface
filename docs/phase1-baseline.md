@@ -77,10 +77,10 @@ TPU v5e (197 TFLOP/s bf16, 819 GB/s):
 | Stage | Ideal estimate | Measured | Measured ÷ ideal |
 |---|---|---|---|
 | Prefix (compute-bound) | ~23 ms | 36.7 ms | **1.6×** |
-| Suffix, 10 steps (bandwidth-bound) | ~7.6 ms | 16.0 ms | **2.1×** |
+| Suffix, 10 steps (bandwidth-bound) | ~7.8 ms | 16.0 ms | **2.1×** |
 | Total (device) | ~31 ms | 52.7 ms | 1.7× |
 
-**The provisional 30 ms target is about the same as the v5e's ideal time for today's workload (~31 ms).**
+**The 30 ms target is about the same as the v5e's ideal time for today's workload (~31 ms).**
 Removing overhead alone can't reach it. The engine also has to do less work: skip the blank camera (E2),
 shorten the prompt padding (E3), and read fewer weight bytes in the suffix (E4/E5).
 
@@ -178,7 +178,7 @@ parity checks**, and give `pi05_droid` a tolerance of about its run-to-run floor
 ## The 3 largest gaps, and what Phase 3 should try
 
 These were written from the 3080 numbers. The TPU v5e results agree: prefix 1.6× its ideal (13.7 ms gap),
-suffix 2.1× (8.4 ms gap), and `dynamic-slice` at 11.6 ms (22.5%). On the TPU, the three gaps are similar in size.
+suffix 2.1× (8.2 ms gap), and `dynamic-slice` at 11.6 ms (22.5%). On the TPU, the three gaps are similar in size.
 
 1. **Denoising loop: 40.8 ms measured vs ~8 ms ideal (~33 ms gap).** Each step should take ~0.8 ms (0.62 GB of
    weights at 760 GB/s) but takes 4.1 ms. Hypotheses, in order: (a) per-layer weight slices are copied out of

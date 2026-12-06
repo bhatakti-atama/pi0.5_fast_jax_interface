@@ -9,8 +9,8 @@ hardware, then the software. Part 2's section "Putting numbers on π0.5" is the
 most important page in the document, because the rest of the project follows
 from it. If you get lost, the glossary at the end defines every term.
 
-Numbers marked *(estimate)* are back-of-envelope math. Phase 1 of the project
-exists to replace them with measurements.
+Numbers marked *(estimate)* are back-of-envelope math. Phase 1 measured the
+real ones on the 3080 and a TPU v5e; §2.5 shows both side by side.
 
 ---
 
@@ -264,7 +264,7 @@ Ideal-case times (the "speed of light"; real code is slower):
 
 The measured row comes from Phase 1 ([docs/phase1-baseline.md](phase1-baseline.md)). The prefix is 1.6× its
 ideal, the suffix 5.1×, so the denoising loop has the most waste relative to its ideal. On the v5e the prefix is
-1.6× its ideal and the suffix 2.1×; the provisional 30 ms target is about the v5e's ideal for today's
+1.6× its ideal and the suffix 2.1×; the 30 ms target is about the v5e's ideal for today's
 workload, so the engine has to do less work as well as waste less time.
 
 What this tells us:

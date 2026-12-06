@@ -1,7 +1,7 @@
 # π0.5 TPU inference engine — design
 
 Date: 2026-12-04
-Status: draft, awaiting approval
+Status: approved. Phase 1 complete (2026-12-05, results in [docs/phase1-baseline.md](../../phase1-baseline.md)); Phase 2 next.
 Background reading: [docs/primer.md](../../primer.md) (terms used here are defined there)
 
 ## 1. Intent
@@ -51,19 +51,19 @@ Why:
 
 ## 3. Constraints
 
-- **Hardware:** RTX 3080 (10 GB) on Pop!_OS; Colab free TPU (reportedly v5e-1,
-  16 GB HBM, 128 MiB VMEM; not guaranteed, subject to availability limits);
-  Google TRC later (generation unknown: likely v4, v5e or v6e).
+- **Hardware:** RTX 3080 (10 GB) on Pop!_OS; Colab TPU (Phase 1 ran on a v5e-1,
+  16 GB HBM, 128 MiB VMEM; Colab also offers v6e-1 on the user's plan; availability
+  varies); Google TRC later (generation unknown: likely v4, v5e or v6e).
 - **openpi pins `jax[cuda12]==0.5.3`** and Python ≥ 3.11. openpi officially
-  supports Ubuntu 22.04. Pop!_OS is Ubuntu-based, so it should work but is
-  untested.
+  supports Ubuntu 22.04. Pop!_OS is Ubuntu-based; Phase 1 confirmed it works.
 - **Pallas on the 3080 lowers through Triton, not Mosaic.** TPU-only concepts
   (VMEM scratch buffers, memory spaces, DMA, `dimension_semantics`) can only be
   checked on a real TPU or in interpret mode.
 - **Colab sessions are temporary** and get disconnected. Anything worth keeping
   (results, traces) has to be copied out each session.
-- Checkpoints download from `gs://openpi-assets` to `~/.cache/openpi`. Allow
-  several GB of disk per checkpoint.
+- Checkpoints download from `gs://openpi-assets` to `~/.cache/openpi`. Each is
+  ~12.4 GB of **float32** weights. On the 10 GB 3080 they must be cast to bf16 on
+  the CPU before moving to the GPU (Phase 1, `reference/openpi_runner.py`).
 
 ## 4. Architecture and bottleneck map (what the engine is up against)
 
@@ -222,12 +222,17 @@ Steps:
 10. Write `docs/phase1-baseline.md`: measured vs. estimated tables, top
     kernels, gaps, surprises.
 
-**Definition of done:**
-- [ ] p50/p99 (device and end-to-end) for `pi05_libero` and `pi05_droid` on the
+**Definition of done** (all met 2026-12-05):
+- [x] p50/p99 (device and end-to-end) for `pi05_libero` and `pi05_droid` on the
       3080 and on a Colab TPU, saved as JSON with metadata.
-- [ ] Prefix vs. per-step split on both devices.
-- [ ] One trace per device, with the top-kernel table in the write-up.
-- [ ] Golden fixture files for both configs, from both devices.
+- [x] Prefix vs. per-step split on both devices.
+- [x] One trace per device, with the top-kernel table in the write-up.
+- [x] Golden fixture files for both configs, from both devices.
+
+As built, step 7 used real LIBERO frames from the LeRobot dataset
+(`physical-intelligence/libero`), not simulator captures, and the DROID fixtures
+reuse those frames (see §8b). Other differences from the plan are listed in the
+[Phase 1 plan](../plans/2026-12-04-phase1-baseline.md#as-built-notes).
 - [ ] Noise-floor numbers recorded.
 - [ ] Write-up compares measured numbers to §4.2 and names the 3 largest gaps.
 
@@ -352,7 +357,7 @@ E2/E3 for the prefix, E4/E5 for the suffix.
   sensitive (3080 run-to-run worst max_abs 0.259), so tight parity checks use
   `pi05_libero`, and `pi05_droid` gets a tolerance near its run-to-run floor.
 - Task-level gate = LIBERO success within 2 percentage points.
-- Provisional latency target of 30 ms p50 on a v5e-1.
+- Latency target of 30 ms p50 on a v5e-1 (reviewed after Phase 1 and kept; see §7 Phase 3).
 - Specs, plans and results are versioned in git (done in Phase 1; GitHub remote,
   work merged through pull requests).
 - Fixtures for `pi05_droid` reuse LIBERO frames, rearranged into DROID's

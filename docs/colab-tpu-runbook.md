@@ -101,7 +101,7 @@ Then ask Claude to run Task 10's GPU-vs-TPU comparison and finish the write-up.
 - Out of memory on TPU: note the TPU type (from cell 1). π0.5 needs ~6.6 GB, so anything with ≥ 16 GB HBM should fit.
 - No TPU runtime available: try later, or wait for TRC. Phase 1's 3080 results stand on their own.
 - `CommandException: Downloading this composite object requires integrity checking with CRC32c`: the
-  tarball predates the download fix (Phase 1 commit after 77a751f). Re-run `pack.sh`, upload again, and
+  tarball predates the download fix (commit f11475d). Re-run `pack.sh`, upload again, and
   delete `~/.cache/openpi/openpi-assets/checkpoints/*.partial` and `*.lock` before retrying.
 - `Failed to build labmaze` with `Using Python 3.13 environment at: /usr` in cell 4: the tarball predates
   the setup-script fix. Re-running cell 4 works (step 3 is skipped once openpi's environment exists).
