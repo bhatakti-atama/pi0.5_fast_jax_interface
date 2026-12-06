@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** complete (2026-12-05). All tasks done, on the RTX 3080 and a Colab TPU v5e-1; 42 tests pass. Results: [docs/phase1-baseline.md](../../phase1-baseline.md). Where execution differed from this plan: [As-built notes](#as-built-notes).
+
 **Goal:** Measure stock openpi π0.5 inference latency (p50/p99, prefix vs. per-step) on the RTX 3080 and a Colab TPU, capture profiler traces, and produce golden fixtures plus a GPU-vs-TPU noise floor for all later correctness checks.
 
 **Architecture:** openpi is cloned at a pinned commit into `third_party/openpi` and used through its own `uv` environment. Our scripts live in `reference/`, a flat folder of small modules run with that environment (`uv run --project third_party/openpi ...`). Pure-numpy helpers (timing stats, result files, fixtures, output comparison) are unit-tested. The model-touching scripts get tests marked `slow` that need the GPU and a downloaded checkpoint.
@@ -43,11 +45,11 @@
 **Interfaces:**
 - Produces: a working openpi env invoked as `uv run --project third_party/openpi <cmd>`; pytest config with markers `slow` (needs GPU + checkpoint) and `pythonpath = .` so tests import `benchlib`, `metrics`, `fixtures`, `openpi_runner` directly.
 
-- [ ] **Step 1: Initialize git and ignore rules**
+- [x] **Step 1: Initialize git and ignore rules**
 
 `git init` at the project root. `.gitignore` covers: `third_party/`, `results/phase1/traces/`, `results/fixtures/`, `__pycache__/`, `.venv/`, `.pytest_cache/`, `*.egg-info/`. README: two paragraphs (what the project is, a link to the spec and primer) plus the env-setup commands from Step 2.
 
-- [ ] **Step 2: Clone and install openpi at the pinned commit**
+- [x] **Step 2: Clone and install openpi at the pinned commit**
 
 ```bash
 git clone --recurse-submodules https://github.com/Physical-Intelligence/openpi third_party/openpi
@@ -57,7 +59,7 @@ cd third_party/openpi && GIT_LFS_SKIP_SMUDGE=1 uv sync && GIT_LFS_SKIP_SMUDGE=1 
 ```
 Expected: completes without error. If `uv sync` fails on Pop!_OS, record the error in the README's troubleshooting section before working around it.
 
-- [ ] **Step 3: Write the environment test**
+- [x] **Step 3: Write the environment test**
 
 `reference/pytest.ini`: `[pytest]`, `pythonpath = .`, `markers = slow: needs GPU and a downloaded checkpoint`.
 
@@ -78,12 +80,12 @@ def test_openpi_importable():
     assert config.get_config("pi05_libero").model.action_horizon == 10
 ```
 
-- [ ] **Step 4: Run it**
+- [x] **Step 4: Run it**
 
 Run: `uv run --project third_party/openpi pytest reference/tests/test_env.py -v`
 Expected: 3 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add .gitignore README.md reference/ docs/
@@ -110,7 +112,7 @@ git commit -m "chore: scaffold project, pin openpi, env smoke test"
   - `collect_metadata(config: str, label: str) -> dict[str, str]`: keys listed in Global Constraints. Commits come from `git rev-parse HEAD` (project, and `-C third_party/openpi`); `"unknown"` if git fails. `xla_flags` = `os.environ.get("XLA_FLAGS", "")`.
   - `write_result(path: Path, results: dict, metadata: dict) -> Path`: writes `{"metadata": ..., "results": ...}` as indented JSON and creates parent dirs.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 def test_summarize_ms_percentiles():
@@ -153,20 +155,20 @@ def test_collect_metadata_keys():
                       "project_commit", "xla_flags", "date_utc", "config", "label"}
 ```
 
-- [ ] **Step 2: Run, expect failure**
+- [x] **Step 2: Run, expect failure**
 
 Run: `uv run --project third_party/openpi pytest reference/tests/test_benchlib.py -v`
 Expected: FAIL (`ModuleNotFoundError: benchlib`).
 
-- [ ] **Step 3: Implement `reference/benchlib.py`**
+- [x] **Step 3: Implement `reference/benchlib.py`**
 
 Percentiles use `numpy.percentile` with the default linear method (that's what the expected values above assume).
 
-- [ ] **Step 4: Run, expect pass**
+- [x] **Step 4: Run, expect pass**
 
 Same command. Expected: 9 passed.
 
-- [ ] **Step 5: Commit** — `git commit -m "feat(reference): benchmark stats, timing and result files"`
+- [x] **Step 5: Commit** — `git commit -m "feat(reference): benchmark stats, timing and result files"`
 
 **Study:** `time_calls`, and why `block` sits *inside* the timed region (primer §3.1 point 4, §3.5). Why p99 matters for a robot (primer §2.3). Do the `stage_split` arithmetic by hand once.
 
@@ -183,7 +185,7 @@ Same command. Expected: 9 passed.
   - `compare_actions(a: np.ndarray, b: np.ndarray) -> dict`: `max_abs: float`, `rel_l2: float` (= ‖a−b‖₂ / ‖b‖₂; `b` is the reference), `per_dim_max_abs: list[float]` (max over all axes but the last). Raises `ValueError` on a shape mismatch. Computed in float64.
   - `compare_sets(a: dict[str, np.ndarray], b: dict[str, np.ndarray]) -> dict`: keys `worst_max_abs, worst_rel_l2, mean_rel_l2, per_fixture: dict[str, dict]`. Raises `ValueError` if the id sets differ.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 def test_identical_is_zero():
@@ -210,10 +212,10 @@ def test_compare_sets_id_mismatch_raises():
     with pytest.raises(ValueError): compare_sets({"f0": np.zeros(1)}, {"f1": np.zeros(1)})
 ```
 
-- [ ] **Step 2: Run, expect failure** — `uv run --project third_party/openpi pytest reference/tests/test_metrics.py -v` → FAIL (module missing).
-- [ ] **Step 3: Implement `reference/metrics.py`.** A zero-norm reference with a nonzero difference gives `rel_l2 = inf`.
-- [ ] **Step 4: Run, expect pass** → 5 passed.
-- [ ] **Step 5: Commit** — `git commit -m "feat(reference): action comparison metrics"`
+- [x] **Step 2: Run, expect failure** — `uv run --project third_party/openpi pytest reference/tests/test_metrics.py -v` → FAIL (module missing).
+- [x] **Step 3: Implement `reference/metrics.py`.** A zero-norm reference with a nonzero difference gives `rel_l2 = inf`.
+- [x] **Step 4: Run, expect pass** → 5 passed.
+- [x] **Step 5: Commit** — `git commit -m "feat(reference): action comparison metrics"`
 
 **Study:** why relative L2 *and* max-abs (one catches broad drift, the other a single bad joint). This is the yardstick for every Phase 3 change (spec §7.3).
 
@@ -233,7 +235,7 @@ def test_compare_sets_id_mismatch_raises():
   - `load_fixtures(directory: Path) -> tuple[list[Fixture], dict]`: ordered as in `meta.json`.
   - `model_actions_by_id(fixtures: list[Fixture]) -> dict[str, np.ndarray]`: input to `metrics.compare_sets`. Raises `ValueError` if any fixture has `model_actions is None`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 def _fx(i, with_out=True):
@@ -262,10 +264,10 @@ def test_model_actions_by_id_requires_outputs():
     with pytest.raises(ValueError): model_actions_by_id([_fx(0, with_out=False)])
 ```
 
-- [ ] **Step 2: Run, expect failure** — `... pytest reference/tests/test_fixtures.py -v` → FAIL.
-- [ ] **Step 3: Implement `reference/fixtures.py`.**
-- [ ] **Step 4: Run, expect pass** → 3 passed.
-- [ ] **Step 5: Commit** — `git commit -m "feat(reference): golden fixture format"`
+- [x] **Step 2: Run, expect failure** — `... pytest reference/tests/test_fixtures.py -v` → FAIL.
+- [x] **Step 3: Implement `reference/fixtures.py`.**
+- [x] **Step 4: Run, expect pass** → 3 passed.
+- [x] **Step 5: Commit** — `git commit -m "feat(reference): golden fixture format"`
 
 **Study:** why fixed noise is required for comparisons (primer §1.4: the output depends on the starting noise), and why fixtures hold *raw* inputs (so the engine can later test its own preprocessing).
 
@@ -288,7 +290,7 @@ def test_model_actions_by_id_requires_outputs():
   - Module rule: `openpi_runner.py` sets `os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")` **before** importing jax.
 - `smoke_openpi.py --config pi05_libero`: loads the policy, runs `policy.infer(make_libero_example())` once, and prints the output action shape, `model_space_actions` shape, peak memory in GB, and openpi's own `policy_timing.infer_ms`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 pytestmark = pytest.mark.slow
@@ -323,10 +325,10 @@ def test_peak_memory_fits_card(policy):
     assert peak is None or peak < 10 * 1024**3
 ```
 
-- [ ] **Step 2: Run, expect failure** — `uv run --project third_party/openpi pytest reference/tests/test_openpi_runner.py -v -m slow` → FAIL (module missing).
-- [ ] **Step 3: Implement `reference/openpi_runner.py` and `reference/smoke_openpi.py`.** The first run downloads the checkpoint into `~/.cache/openpi` (several GB; ~83 GB free on disk).
-- [ ] **Step 4: Run, expect pass** — same command → 5 passed. Then run `uv run --project third_party/openpi python reference/smoke_openpi.py --config pi05_libero` and expect printed shapes `(10, 7)` (LIBERO output after transforms) and `(10, 32)`, plus a peak memory under 10 GB. Paste the printed lines into the commit message body.
-- [ ] **Step 5: Commit** — `git commit -m "feat(reference): openpi runner + smoke inference on 3080"`
+- [x] **Step 2: Run, expect failure** — `uv run --project third_party/openpi pytest reference/tests/test_openpi_runner.py -v -m slow` → FAIL (module missing).
+- [x] **Step 3: Implement `reference/openpi_runner.py` and `reference/smoke_openpi.py`.** The first run downloads the checkpoint into `~/.cache/openpi` (several GB; ~83 GB free on disk).
+- [x] **Step 4: Run, expect pass** — same command → 5 passed. Then run `uv run --project third_party/openpi python reference/smoke_openpi.py --config pi05_libero` and expect printed shapes `(10, 7)` (LIBERO output after transforms) and `(10, 32)`, plus a peak memory under 10 GB. Paste the printed lines into the commit message body.
+- [x] **Step 5: Commit** — `git commit -m "feat(reference): openpi runner + smoke inference on 3080"`
 
 **Study:** `prepare_observation` side by side with openpi's `Policy.infer` (`policy.py:68-106`); `sample_actions` in `pi0.py:217-279` (match each part to the diagram in primer §1.5). Explain why the device view prepares inputs once.
 
@@ -345,7 +347,7 @@ def test_peak_memory_fits_card(policy):
   - `to_droid_obs(libero_obs: dict) -> dict`: `observation/exterior_image_1_left` ← `observation/image`, `observation/wrist_image_left` ← `observation/wrist_image`, `observation/joint_position` ← `state[:7]`, `observation/gripper_position` ← `state[7:8]`, `prompt` unchanged.
   - CLI: `make_fixtures.py --config {pi05_libero,pi05_droid} --device-label <str> [--n 32]` writes `results/fixtures/<config>/<device-slug>/`. Fixture ids are `f00`..`f31`, noise seed = index, and both `model_actions` and `actions` (`policy.infer(obs, noise=noise)["actions"]`) are filled. `meta.json` holds the `collect_metadata(...)` output plus `{"n": n, "episodes": [...]}`.
 
-- [ ] **Step 1: Write failing tests** (`slow`: they download a few dataset episodes)
+- [x] **Step 1: Write failing tests** (`slow`: they download a few dataset episodes)
 
 ```python
 pytestmark = pytest.mark.slow
@@ -378,15 +380,15 @@ def test_to_droid_obs_mapping():
     assert d["observation/exterior_image_1_left"] is lib["observation/image"]
 ```
 
-- [ ] **Step 2: Run, expect failure** — `... pytest reference/tests/test_frames.py reference/tests/test_droid_mapping.py -v` → FAIL.
-- [ ] **Step 3: Implement `reference/frames.py` and `reference/make_fixtures.py`.**
-- [ ] **Step 4: Run, expect pass** → 3 passed (2 slow + 1 fast). Then generate fixtures:
+- [x] **Step 2: Run, expect failure** — `... pytest reference/tests/test_frames.py reference/tests/test_droid_mapping.py -v` → FAIL.
+- [x] **Step 3: Implement `reference/frames.py` and `reference/make_fixtures.py`.**
+- [x] **Step 4: Run, expect pass** → 3 passed (2 slow + 1 fast). Then generate fixtures:
 ```bash
 uv run --project third_party/openpi python reference/make_fixtures.py --config pi05_libero --device-label gpu
 uv run --project third_party/openpi python reference/make_fixtures.py --config pi05_droid  --device-label gpu
 ```
 Expected: two directories, each with `meta.json` + 32 `.npz` files. Sanity check: run the libero command twice into a temp dir and confirm `compare_sets` between the runs gives `worst_max_abs == 0.0` (determinism on the same device). Record that result in the write-up.
-- [ ] **Step 5: Commit** — code only (fixtures are git-ignored): `git commit -m "feat(reference): LIBERO-frame golden fixtures"`
+- [x] **Step 5: Commit** — code only (fixtures are git-ignored): `git commit -m "feat(reference): LIBERO-frame golden fixtures"`
 
 **Study:** look at a few fixture images (`PIL.Image.fromarray(...)`) and prompts so you know what the model is seeing. Why the DROID fixtures can reuse LIBERO frames (spec §8b: parity tests the math, not the task).
 
@@ -405,19 +407,19 @@ Expected: two directories, each with `meta.json` + 32 `.npz` files. Sanity check
   - `openpi_reported_infer_ms`: summary of `policy_timing.infer_ms` from those same end-to-end calls (finding B7).
   - `peak_memory_bytes`.
 
-- [ ] **Step 1: Write a test for the result shape**
+- [x] **Step 1: Write a test for the result shape**
 
 `reference/tests/test_bench_openpi.py`, `slow`: runs `main(["--config", "pi05_libero", "--fixtures", <libero gpu fixture dir>, "--iters", "20"])` with `results` redirected to `tmp_path` (`main` takes a `results_root: Path` argument, default `Path("results")`), loads the JSON, and asserts the keys `device.num_steps_10.p50`, `device.num_steps_1.p50`, `device.stage_split.prefix_ms`, `end_to_end.p99` and `openpi_reported_infer_ms.p50` exist; that `device.num_steps_10.p50 > device.num_steps_1.p50 > 0`; and that `metadata.config == "pi05_libero"`.
 
-- [ ] **Step 2: Run, expect failure** → FAIL (module missing).
-- [ ] **Step 3: Implement `reference/bench_openpi.py`.**
-- [ ] **Step 4: Run test, expect pass; then the real runs**
+- [x] **Step 2: Run, expect failure** → FAIL (module missing).
+- [x] **Step 3: Implement `reference/bench_openpi.py`.**
+- [x] **Step 4: Run test, expect pass; then the real runs**
 ```bash
 uv run --project third_party/openpi python reference/bench_openpi.py --config pi05_libero --fixtures results/fixtures/pi05_libero/gpu
 uv run --project third_party/openpi python reference/bench_openpi.py --config pi05_droid  --fixtures results/fixtures/pi05_droid/gpu
 ```
 Expected: two JSON files in `results/phase1/`. Sanity check against primer §2.5: on the 3080, prefix ≫ per-step × 10. If not, note it as a surprise for the write-up.
-- [ ] **Step 5: Commit** code + both JSONs — `git commit -m "feat(reference): openpi baseline benchmark; 3080 results"`
+- [x] **Step 5: Commit** code + both JSONs — `git commit -m "feat(reference): openpi baseline benchmark; 3080 results"`
 
 **Study:** open the JSON and find p50 vs. p99 for each view. Compare `openpi_reported_infer_ms` to `end_to_end`: if openpi's number is much smaller, you've seen async dispatch for yourself (primer §3.1). Check the prefix/per-step split against the estimate table in primer §2.5.
 
@@ -432,21 +434,21 @@ Expected: two JSON files in `results/phase1/`. Sanity check against primer §2.5
 - Consumes: `load_policy`, `make_device_call`.
 - Produces: CLI `trace_openpi.py --config <name> --fixtures <dir> --out results/phase1/traces/<device-slug>-<config>`: warms up 6 calls, then records 5 calls inside `jax.profiler.trace(out)`, each wrapped in `jax.profiler.TraceAnnotation(f"infer_{i}")`. Prints the trace directory and the command to view it.
 
-- [ ] **Step 1: Run the trace**
+- [x] **Step 1: Run the trace**
 ```bash
 uv run --project third_party/openpi python reference/trace_openpi.py --config pi05_libero \
   --fixtures results/fixtures/pi05_libero/gpu --out results/phase1/traces/gpu-pi05_libero
 ```
 Expected: a directory containing a `*.xplane.pb` (and/or `*.trace.json.gz`).
 
-- [ ] **Step 2: Open and read it**
+- [x] **Step 2: Open and read it**
 
 View with `uv run --project third_party/openpi --with xprof xprof --logdir results/phase1/traces` (or upload `*.trace.json.gz` to ui.perfetto.dev). In `docs/phase1-baseline.md`, record:
 - the time for one `infer_i` span, split into the prefix region (SigLIP + Gemma 2B) vs. the 10 repeated suffix blocks;
 - a top-10 device ops table (name, total ms over 5 calls, % of total, what part of the model it belongs to);
 - idle gaps between device ops (total ms per call) and where they occur (inside the loop? between prefix and suffix?).
 
-- [ ] **Step 3: Commit** script + write-up draft — `git commit -m "feat(reference): profiler trace script; 3080 hot-path notes"`
+- [x] **Step 3: Commit** script + write-up draft — `git commit -m "feat(reference): profiler trace script; 3080 hot-path notes"`
 
 **Study:** this is the most important study task. Sit with the trace. Find the 10 repeated suffix blocks by eye, find SigLIP, and find the biggest matmuls (fusions named like `fusion.N` or `dot`/`gemm`/`cutlass` kernels). Be able to point at the screen and say "this is where the time goes."
 
@@ -461,11 +463,11 @@ View with `uv run --project third_party/openpi --with xprof xprof --logdir resul
 - Consumes: all of `reference/`, unchanged. The scripts already detect the device through `jax.devices()`.
 - Produces: TPU fixtures (`results/fixtures/<config>/tpu-.../`), TPU benchmark JSONs, a TPU trace, all copied to Google Drive and then into the local `results/`.
 
-- [ ] **Step 1: Write `setup_tpu.sh`**
+- [x] **Step 1: Write `setup_tpu.sh`**
 
 It installs uv, clones openpi at the pinned commit into `third_party/openpi`, runs `GIT_LFS_SKIP_SMUDGE=1 uv sync`, then replaces the CUDA JAX build with the TPU one: `uv pip install "jax[tpu]==0.5.3"` and `uv pip uninstall` of any `jax-cuda12-*` packages. It exports `JAX_PLATFORMS=tpu` and prints `jax.devices()`. It's idempotent: re-running after a disconnect skips finished steps.
 
-- [ ] **Step 2: Write the runbook**
+- [x] **Step 2: Write the runbook**
 
 `docs/colab-tpu-runbook.md` holds copy-paste Colab cells in order:
 1. Runtime → Change runtime type → TPU; record which TPU it reports.
@@ -479,11 +481,11 @@ It installs uv, clones openpi at the pinned commit into `third_party/openpi`, ru
 
 Include a "disconnected?" section: re-run cells 2–3, then continue from the last unfinished step.
 
-- [ ] **Step 3: Run it (user)**, then copy the results into the local `results/`.
+- [x] **Step 3: Run it (user)**, then copy the results into the local `results/`.
 
 Expected: TPU JSONs for both configs, TPU fixtures, one TPU trace. If no TPU runtime is available, mark this task blocked in the write-up and continue (spec §8b).
 
-- [ ] **Step 4: Commit** script, runbook and TPU JSONs — `git commit -m "feat(reference): Colab TPU runbook; TPU baseline results"`
+- [x] **Step 4: Commit** script, runbook and TPU JSONs — `git commit -m "feat(reference): Colab TPU runbook; TPU baseline results"`
 
 **Study:** compare the TPU trace with the 3080 trace. Does the suffix take a bigger share on TPU, as primer §2.5 predicts? Note the TPU generation you got and look up its row in primer §2.4.
 
@@ -499,24 +501,24 @@ Expected: TPU JSONs for both configs, TPU fixtures, one TPU trace. If no TPU run
 - Consumes: `load_fixtures`, `model_actions_by_id` (Task 4); `compare_sets` (Task 3); `write_result` (Task 2).
 - Produces: CLI `noise_floor.py --a <fixture dir> --b <fixture dir> --label <str>` writing `results/phase1/noise-floor-<config>-<label>.json` with the `compare_sets` output, after checking that both sets have identical obs and noise per id (raises if not).
 
-- [ ] **Step 1: Write failing test** (fast, no GPU)
+- [x] **Step 1: Write failing test** (fast, no GPU)
 
 `reference/tests/test_noise_floor.py`: build two tiny fixture dirs with `save_fixtures` (same obs/noise; `model_actions` differing by a known amount), run `main([...])` with a `results_root` of `tmp_path`, and assert the JSON's `worst_max_abs` equals the known difference. A second test: fixture dirs whose noise differs for `f00` → `ValueError`.
 
-- [ ] **Step 2: Run, expect failure** → FAIL.
-- [ ] **Step 3: Implement `reference/noise_floor.py`.**
-- [ ] **Step 4: Run, expect pass; then the real comparison**
+- [x] **Step 2: Run, expect failure** → FAIL.
+- [x] **Step 3: Implement `reference/noise_floor.py`.**
+- [x] **Step 4: Run, expect pass; then the real comparison**
 ```bash
 uv run --project third_party/openpi python reference/noise_floor.py \
   --a results/fixtures/pi05_libero/<tpu-slug> --b results/fixtures/pi05_libero/<gpu-slug> --label gpu-vs-tpu
 ```
 (and the same for `pi05_droid`). Skip if Task 9 is blocked; record that instead.
 
-- [ ] **Step 5: Finish `docs/phase1-baseline.md`**
+- [x] **Step 5: Finish `docs/phase1-baseline.md`**
 
 Sections: setup (hardware, versions, commits); results table (p50/p99 device + end-to-end, prefix, per-step, peak memory, per device × config); measured vs. primer §2.5 estimates with the ratio; B7 finding (openpi `infer_ms` vs. blocked timing); top kernels per device (from Task 8/9); noise floor; **the 3 largest gaps** between measured and ideal, each with a hypothesis that maps to a Phase 3 step (E1–E8); surprises.
 
-- [ ] **Step 6: Commit** — `git commit -m "docs: Phase 1 baseline write-up and noise floor"`
+- [x] **Step 6: Commit** — `git commit -m "docs: Phase 1 baseline write-up and noise floor"`
 
 **Study:** the finished write-up. You should be able to answer: How far are we from the "speed of light"? Which part should Phase 3 attack first, and why?
 
@@ -524,9 +526,27 @@ Sections: setup (hardware, versions, commits); results table (p50/p99 device + e
 
 ## Phase 1 definition of done (spec §7, Phase 1)
 
-- [ ] p50/p99 (device and end-to-end) for `pi05_libero` and `pi05_droid` on the 3080 and a Colab TPU, saved as JSON with metadata. (Tasks 7, 9)
-- [ ] Prefix vs. per-step split on both devices. (Tasks 7, 9)
-- [ ] One trace per device with the top-kernel table in the write-up. (Tasks 8, 9)
-- [ ] Golden fixtures for both configs from both devices. (Tasks 6, 9)
-- [ ] Noise-floor numbers recorded. (Task 10)
-- [ ] Write-up compares to the estimates and names the 3 largest gaps. (Task 10)
+- [x] p50/p99 (device and end-to-end) for `pi05_libero` and `pi05_droid` on the 3080 and a Colab TPU, saved as JSON with metadata. (Tasks 7, 9)
+- [x] Prefix vs. per-step split on both devices. (Tasks 7, 9)
+- [x] One trace per device with the top-kernel table in the write-up. (Tasks 8, 9)
+- [x] Golden fixtures for both configs from both devices. (Tasks 6, 9)
+- [x] Noise-floor numbers recorded. (Task 10)
+- [x] Write-up compares to the estimates and names the 3 largest gaps. (Task 10)
+
+## As-built notes
+
+Where execution differed from the plan above, and why. Each change is in the code and covered by tests.
+
+| # | Plan said | What was done | Why |
+|---|---|---|---|
+| 1 | `time_calls` warmup calls not blocked (Task 2 test) | Warmup calls are blocked too | Unfinished warmup work would spill into the first timed sample |
+| 2 | `XLA_PYTHON_CLIENT_PREALLOCATE` set by each script | Also set in `reference/conftest.py` | So it applies before any test starts JAX |
+| 3 | openpi's default checkpoint download | Anonymous gcsfs everywhere (`openpi_runner.py`) | Desktop: a stale gcloud login gave "401 Invalid Credentials". Colab: `gsutil` refused large multi-part files without compiled `crcmod` |
+| 4 | openpi's default weight loading | Cast float32 → bf16 on the CPU, then move to the device | The default ran out of memory on the 10 GB 3080; weight values are identical |
+| 5 | LIBERO frames used as-is | Resized 256 → 224 like openpi's LIBERO client | The dataset stores 256×256 frames |
+| 6 | Same-device outputs expected bit-identical across runs | Recorded as a run-to-run noise floor | Two processes on the same 3080 differ by ~one bf16 rounding step (max_abs 0.0049 for `pi05_libero`) |
+| 7 | Read the trace in Perfetto | Added `reference/trace_summary.py` (GPU and TPU traces) | No GUI on the build machine; TPU traces use the device's own clock |
+| 8 | `git clone` on Colab | Tarball from `reference/colab/pack.sh`, with `UV_NO_SYNC=1` / `--no-sync` on every command | No git remote existed at the time; `uv run` would otherwise reinstall the CUDA build of JAX |
+| 9 | `uv pip install -e .` in `setup_tpu.sh` | Pinned to openpi's `.venv` with `--python` | Colab points uv at its system Python 3.13 by default |
+| 10 | — | Result files record the project commit from tarballs (`reference/COMMIT`, git `export-subst`) | A tarball has no `.git`, so the commit showed as "unknown" |
+| 11 | Noise floor: GPU vs. TPU only | Also a `pi05_droid` 3080 run-to-run floor | DROID's GPU-vs-TPU gap (0.159) needed context: same-GPU runs differ by 0.259 |
