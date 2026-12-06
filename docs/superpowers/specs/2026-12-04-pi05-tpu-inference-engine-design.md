@@ -92,13 +92,22 @@ Shapes for the checkpoints we'll use:
 | `pi05_droid` | 2 (+1 blank) | 15 |
 | `Pi0Config(pi05=True)` default | 3 | 50 |
 
-### 4.2 Where the time should go (estimates; Phase 1 measures them)
+### 4.2 Where the time should go (estimates, then Phase 1 measurements)
 
 | Stage | Work | Bound by | 3080 ideal | v5e ideal | v6e ideal |
 |---|---|---|---|---|---|
 | Prefix | ~4.5 TFLOP, ~4.8 GB weights | compute | ~76 ms | ~23 ms | ~5 ms |
 | Suffix ×10 | ~0.62 GB weights per step → 6.4 GB | memory bandwidth | ~8 ms | ~8 ms | ~4 ms |
 | Overheads | op launches, loop control, host↔device copies, preprocessing | latency | ? | ? | ? |
+
+Measured in Phase 1 (stock openpi, `pi05_libero`, device p50; details in
+[docs/phase1-baseline.md](../../phase1-baseline.md)):
+
+| Stage | 3080 measured | ÷ ideal | v5e measured | ÷ ideal |
+|---|---|---|---|---|
+| Prefix | 120.6 ms | 1.6× | 36.7 ms | 1.6× |
+| Suffix ×10 | 40.8 ms | 5.1× | 16.0 ms | 2.1× |
+| Total | 161.4 ms | 1.9× | 52.7 ms | 1.7× |
 
 ### 4.3 Waste and bottlenecks found in the code
 
@@ -110,7 +119,8 @@ Shapes for the checkpoints we'll use:
 | B4 | 10 sequential denoising steps | latency, serial | fewer steps (lossy; must pass task check); fixed-trip loop to cut loop overhead |
 | B5 | `while_loop` with a data-dependent float condition: trip count unknown at compile time | overhead, blocks unrolling | fixed 10-step `fori_loop`/`scan`, optionally unrolled |
 | B6 | Prefix is compute-bound on bf16 MXUs | compute | INT8 activations + weights (W8A8) on v5e/v6e int8 MXUs (~2× peak); highest accuracy risk |
-| B7 | openpi's `policy_timing.infer_ms` stops the timer without `block_until_ready`, so it likely measures dispatch, not execution | measurement | our harness blocks explicitly (verify in Phase 1) |
+| B7 | openpi's `policy_timing.infer_ms` stops the timer without `block_until_ready`, so it measures dispatch, not execution. **Confirmed in Phase 1:** ~26 ms low on the 3080; 0.25 ms for a 52.7 ms inference on the v5e | measurement | our harness blocks explicitly |
+| B8 | *Found in Phase 1 traces.* Slicing ops take ~22% of device time: `dynamic-slice` 11.6 ms over 558 launches per inference on the v5e; `MemcpyD2D` + `loop_slice_fusion` ~34 ms on the 3080 (559 slice launches). Hypothesis: each layer's weights are sliced out of stacked parameter arrays inside the layer loop, so weights are read twice | wasted memory traffic | E1: check the HLO for `dynamic-slice` of weight stacks; try per-layer weights or an unrolled layer loop |
 
 What doesn't help: keeping the action expert's weights on chip across steps.
 0.62 GB (bf16) or even ~0.16 GB (INT4) is bigger than v5e's 128 MiB VMEM.
@@ -291,7 +301,7 @@ Every step follows the same verification rules:
 | Step | What | Fixes | Type | Expected effect |
 |---|---|---|---|---|
 | E0 | **Parity engine:** checkpoint loader (orbax → engine param tree), lean π0.5 forward in plain JAX, same math as openpi. Benchmark harness in `engine/bench`. | — | lossless | ≈ baseline latency; this is the foundation |
-| E1 | **Overhead pass:** fixed-trip 10-step loop (try unrolled), inputs pre-placed on device, donate buffers, persistent compilation cache, review the trace for gaps | B5, B7 | lossless | removes idle gaps; size TBD from the Phase 1 trace |
+| E1 | **Overhead pass:** remove the per-layer weight slicing (B8), fixed-trip 10-step loop (try unrolled), inputs pre-placed on device, donate buffers, persistent compilation cache, review the trace for gaps | B5, B7, B8 | lossless | up to ~11.6 ms on v5e if B8's slicing disappears entirely; the v5e trace has no idle gaps inside the program, and ~1.1 ms outside it |
 | E2 | **Skip blank cameras:** active-camera count is a static config value; blank slots skip SigLIP and drop out of the prefix | B1 | lossless (masked tokens never got attention) | ~25% fewer prefix FLOPs |
 | E3 | **Prompt length buckets** (e.g. 48/96/200), each compiled ahead of time | B2 | lossless | prefix FLOPs scale with real prompt length |
 | E4 | **W8A16 action expert:** first try XLA-native int8 weights (check whether XLA fuses the dequantize step into the matmul); use the Lab 3 Pallas kernel if it doesn't | B3 | lossy (small) | suffix ~−40% |
@@ -300,10 +310,15 @@ Every step follows the same verification rules:
 | E7 | **Prefix W8A16 / W8A8** for Gemma 2B + SigLIP; W8A8 uses v5e/v6e int8 MXUs | B6 | lossy (W8A8 riskiest) | W8A16: small; W8A8: up to ~2× prefix compute |
 | E8 | **Attention review:** suffix-to-prefix attention with MQA; a Pallas kernel only if the trace shows it matters | — | lossless | likely small |
 
-**Provisional target** (revise after Phase 1): on a v5e-1 with `pi05_libero`,
+**Target** (reviewed after Phase 1, kept): on a v5e-1 with `pi05_libero`,
 device p50 ≤ 30 ms and p99 ≤ 1.15 × p50, using only changes that pass §7.3.
 Reasoning: bf16 ideal ≈ 31 ms; with E2 (prefix −25%) and E5 (suffix ≈ −65%)
 the ideal drops to ≈ 20 ms, so 30 ms allows ~1.5× overhead above ideal.
+
+Phase 1 check: stock openpi measures 52.7 ms p50 (1.7× its ideal), with p99 only
+0.4 ms above p50. **30 ms is below the ideal for today's workload**, so removing
+overhead alone (E1) can't reach it. It needs fewer FLOPs and fewer bytes as well:
+E2/E3 for the prefix, E4/E5 for the suffix.
 
 **Phase 3 definition of done:**
 - [ ] E0–E3 merged, each passing the lossless rule, with p50/p99 deltas
@@ -332,10 +347,14 @@ the ideal drops to ≈ 20 ms, so 30 ms allows ~1.5× overhead above ideal.
   shape.
 - Phase 2 and Phase 3 use current JAX, not openpi's 0.5.3 pin.
 - Parity tolerance = the measured GPU-vs-TPU disagreement of openpi itself.
+  Measured in Phase 1: `pi05_libero` worst max_abs 0.0079, rel_l2 0.0069 (3080
+  run-to-run: 0.0049 / 0.0033). `pi05_droid` on LIBERO frames is far more
+  sensitive (3080 run-to-run worst max_abs 0.259), so tight parity checks use
+  `pi05_libero`, and `pi05_droid` gets a tolerance near its run-to-run floor.
 - Task-level gate = LIBERO success within 2 percentage points.
 - Provisional latency target of 30 ms p50 on a v5e-1.
-- The project folder isn't a git repository yet. The first implementation step
-  runs `git init` so specs, plans and results are versioned.
+- Specs, plans and results are versioned in git (done in Phase 1; GitHub remote,
+  work merged through pull requests).
 - Fixtures for `pi05_droid` reuse LIBERO frames, rearranged into DROID's
   camera layout. Parity checks test the math, not the task, so any real images
   work. No DROID dataset download needed.
