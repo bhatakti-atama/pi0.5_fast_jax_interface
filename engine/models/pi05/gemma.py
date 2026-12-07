@@ -135,3 +135,34 @@ def prefix_forward(p: dict, cfg: GemmaConfig, x: jax.Array, mask: jax.Array, pos
     # E0 keeps openpi's structure: one scan over the 18 stacked layers (spec §4.3 B8).
     _, (k, v) = jax.lax.scan(layer, x, p["layers"])
     return k, v
+
+
+def suffix_forward(p: dict, cfg: GemmaConfig, x: jax.Array, adarms_cond: jax.Array, kv_cache, mask: jax.Array,
+                   positions: jax.Array) -> jax.Array:
+    """One action-expert pass over the action tokens, attending to the cached prefix.
+
+    x: [B, S, D] action tokens; adarms_cond: [B, D] time embedding (float32);
+    kv_cache: (k, v) from `prefix_forward`; mask: [B, S, P + S]; positions: [B, S].
+    Returns the final-normed output tokens [B, S, D] bf16.
+
+    Every layer's norms are adaRMS (conditioned on the time step), and each residual
+    update is scaled by that norm's `gate` (openpi's _gated_residual).
+    """
+    x = x.astype(jnp.bfloat16)  # openpi's llm casts every expert's input to bf16
+
+    def layer(x, inputs):
+        lp, cache_k, cache_v = inputs
+        y, gate = ada_rms_norm(x, adarms_cond, lp["attn_norm"]["kernel"], lp["attn_norm"]["bias"])
+        q, k, v = _qkv(lp, y, positions, cfg.head_dim)
+        # Keys/values = the prefix's (cached) followed by the action tokens' own.
+        k = jnp.concatenate([cache_k, k], axis=1)
+        v = jnp.concatenate([cache_v, v], axis=1)
+        x = x + _attend(lp, q, k, v, mask, cfg.num_kv_heads) * gate
+        y, gate = ada_rms_norm(x, adarms_cond, lp["mlp_norm"]["kernel"], lp["mlp_norm"]["bias"])
+        x = x + _mlp(lp, y) * gate
+        return x, None
+
+    # E0: scan over the stacked layers, with each layer's cache slice fed alongside its weights.
+    x, _ = jax.lax.scan(layer, x, (p["layers"], kv_cache[0], kv_cache[1]))
+    out, _ = ada_rms_norm(x, adarms_cond, p["final_norm"]["kernel"], p["final_norm"]["bias"])
+    return out
