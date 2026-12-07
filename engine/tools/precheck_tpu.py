@@ -16,12 +16,13 @@ import jax.numpy as jnp
 
 from models.pi05 import model
 from models.pi05.config import get_config
+from models.pi05.options import get_options
 from models.pi05.weights import expected_shapes, unflatten
 
 CONFIGS = ("pi05_libero", "pi05_droid")
 
 
-def lower_config(name: str, num_steps: int) -> str:
+def lower_config(name: str, num_steps: int, variant: str = "e2") -> str:
     cfg = get_config(name)
     spec = jax.ShapeDtypeStruct
     params = unflatten({k: spec(s, jnp.bfloat16) for k, s in expected_shapes(cfg).items()})
@@ -34,15 +35,16 @@ def lower_config(name: str, num_steps: int) -> str:
         state=spec((1, cfg.action_dim), jnp.float32),
     )
     noise = spec((1, cfg.action_horizon, cfg.action_dim), jnp.float32)
-    fn = model.make_sample_fn(cfg, num_steps)
+    fn = model.make_sample_fn(cfg, num_steps, get_options(variant))
     return fn.trace(params, inputs, noise).lower(lowering_platforms=("tpu",)).as_text()
 
 
 def main() -> None:
     for name in CONFIGS:
-        for steps in (1, 10):
-            lower_config(name, steps)
-            print(f"OK  {name} num_steps={steps}")
+        for variant in ("e0", "e2"):
+            for steps in (1, 10):
+                lower_config(name, steps, variant)
+                print(f"OK  {name} {variant} num_steps={steps}")
 
 
 if __name__ == "__main__":

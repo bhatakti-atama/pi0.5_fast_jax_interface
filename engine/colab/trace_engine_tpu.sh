@@ -22,7 +22,7 @@ if [ ! -f "$fx/meta.json" ]; then
 fi
 
 echo "== $CONFIG: trace E0 (first run downloads the checkpoint, ~12 GB)"
-(cd engine && "$PY" -m bench.trace_engine --config "$CONFIG" --fixtures "../$fx" --label e0-trace-summary)
+(cd engine && "$PY" -m bench.trace_engine --config "$CONFIG" --fixtures "../$fx" --label e0-trace-summary --variant e0)
 mkdir -p "$DRIVE_RESULTS/phase3"
 cp -r results/phase3/. "$DRIVE_RESULTS/phase3/"
 echo "   (results copied to $DRIVE_RESULTS/phase3)"

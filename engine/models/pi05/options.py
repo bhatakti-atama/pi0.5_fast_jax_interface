@@ -35,3 +35,8 @@ def get_options(name: str) -> EngineOptions:
         return VARIANTS[name]
     except KeyError:
         raise KeyError(f"unknown variant {name!r}; known: {list(VARIANTS)}") from None
+
+
+def name_of(opts: EngineOptions) -> str:
+    """The variant name for these options (for result metadata), or "custom"."""
+    return next((name for name, o in VARIANTS.items() if o == opts), "custom")

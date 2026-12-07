@@ -20,8 +20,11 @@ def _setup(tmp_path, offset):
             def inputs(obs):
                 return obs
 
+        loaded_with = []
+
         @classmethod
-        def load(cls, name):
+        def load(cls, name, options=None):
+            cls.loaded_with.append(options)
             return cls()
 
         def model_actions(self, inp, noise, num_steps=10):
@@ -47,3 +50,21 @@ def test_parity_fails_above_floor(tmp_path, monkeypatch):
 def test_parity_passes_on_exact(tmp_path, monkeypatch):
     code, data = _run(tmp_path, monkeypatch, offset=0.0)
     assert code == 0 and data["results"]["passed"] is True and data["results"]["worst_max_abs"] == 0.0
+
+
+def test_parity_variant_reaches_engine_and_metadata(tmp_path, monkeypatch):
+    from models.pi05.options import VARIANTS
+
+    fake, floor = _setup(tmp_path, 0.0)
+    monkeypatch.setattr(parity, "Pi05Engine", fake)
+    _, path = parity.run(["--config", "tiny", "--fixtures", str(tmp_path / "fx"), "--floor", str(floor),
+                          "--label", "t", "--variant", "e0"], results_root=tmp_path / "results")
+    assert fake.loaded_with == [VARIANTS["e0"]]
+    assert json.loads(path.read_text())["metadata"]["variant"] == "e0"
+
+
+def test_parity_default_variant_is_e2(tmp_path, monkeypatch):
+    from models.pi05.options import VARIANTS
+
+    code, data = _run(tmp_path, monkeypatch, offset=0.0)
+    assert data["metadata"]["variant"] == "e2"

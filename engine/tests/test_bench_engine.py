@@ -32,3 +32,31 @@ def test_ideal_for_v5e():
 def test_ideal_is_none_for_configs_without_an_estimate():
     # Spec §4.2's ideal times are for pi05_libero; droid's 15-token suffix has no estimate yet.
     assert bench_engine.ideal_for("TPU v5 lite", "pi05_droid", total_p50_ms=62.0)["total_ms"] is None
+
+
+def test_bench_records_variant(tmp_path):
+    from models.pi05.options import VARIANTS
+
+    fixtures = [Fixture(id="f00", obs={"seed": 0}, noise=np.zeros((4, 32), np.float32))]
+    eng = tiny_engine().with_options(VARIANTS["e0"])
+    path = bench_engine.run(eng, fixtures, iters=2, label="t", results_root=tmp_path)
+    assert json.loads(path.read_text())["metadata"]["variant"] == "e0"
+
+
+def test_bench_main_passes_variant(tmp_path, monkeypatch):
+    from fixtures import save_fixtures
+    from models.pi05.options import VARIANTS
+
+    save_fixtures(tmp_path / "fx", [Fixture(id="f00", obs={"seed": 0}, noise=np.zeros((4, 32), np.float32))], {})
+    seen = []
+
+    class FakeEngine:
+        @staticmethod
+        def load(name, options=None):
+            seen.append(options)
+            return tiny_engine().with_options(options)
+
+    monkeypatch.setattr(bench_engine, "Pi05Engine", FakeEngine)
+    bench_engine.main(["--config", "tiny", "--fixtures", str(tmp_path / "fx"), "--iters", "2", "--variant",
+                       "siglip_batched", "--label", "t"], results_root=tmp_path / "r")
+    assert seen == [VARIANTS["siglip_batched"]]

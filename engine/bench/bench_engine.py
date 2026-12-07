@@ -24,6 +24,7 @@ import models.pi05  # noqa: F401  (puts reference/ on sys.path)
 from benchlib import collect_metadata, result_path, stage_split, summarize_ms, time_calls, write_result
 from fixtures import Fixture, load_fixtures
 from models.pi05.engine import Pi05Engine
+from models.pi05.options import VARIANTS, get_options, name_of
 
 _WARMUP = 6  # 1 compile call + 5 warmup calls (benchlib.time_calls convention)
 
@@ -40,7 +41,7 @@ def ideal_for(device_kind: str, config: str, total_p50_ms: float) -> dict:
     return {"prefix_ms": prefix, "suffix_total_ms": suffix, "total_ms": total, "measured_over_ideal": total_p50_ms / total}
 
 
-def _device_view(engine: Pi05Engine, fixture: Fixture, num_steps: int, iters: int) -> tuple[dict, float]:
+def device_view(engine: Pi05Engine, fixture: Fixture, num_steps: int, iters: int) -> tuple[dict, float]:
     call = engine.device_call(engine.preprocessor.inputs(fixture.obs), fixture.noise, num_steps=num_steps)
     # The first call compiles (once per num_steps): a robot pays it at startup, not per request.
     start = time.perf_counter()
@@ -56,8 +57,8 @@ def _peak_memory_bytes() -> int | None:
 
 def run(engine: Pi05Engine, fixtures: list[Fixture], *, iters: int, label: str, results_root: Path,
         load_ms: float | None = None) -> Path:
-    s10, first10 = _device_view(engine, fixtures[0], num_steps=10, iters=iters)
-    s1, first1 = _device_view(engine, fixtures[0], num_steps=1, iters=iters)
+    s10, first10 = device_view(engine, fixtures[0], num_steps=10, iters=iters)
+    s1, first1 = device_view(engine, fixtures[0], num_steps=1, iters=iters)
 
     # End to end: engine.infer returns numpy, which already waited for the device, so no extra block.
     cycle = itertools.cycle(fixtures)
@@ -85,7 +86,7 @@ def run(engine: Pi05Engine, fixtures: list[Fixture], *, iters: int, label: str, 
     path = write_result(
         result_path("phase3", device_kind, engine.cfg.name, label, root=results_root),
         results,
-        collect_metadata(engine.cfg.name, label),
+        {**collect_metadata(engine.cfg.name, label), "variant": name_of(engine.options)},
     )
     split = results["device"]["stage_split"]
     print(f"device p50/p99 (10 steps): {s10['p50']:.2f} / {s10['p99']:.2f} ms")
@@ -100,12 +101,13 @@ def main(argv: list[str] | None = None, results_root: Path = Path("../results"))
     p.add_argument("--config", required=True)
     p.add_argument("--fixtures", required=True, type=Path)
     p.add_argument("--iters", type=int, default=200)
-    p.add_argument("--label", default="e0")
+    p.add_argument("--label", default="e2")
+    p.add_argument("--variant", choices=list(VARIANTS), default="e2", help="engine options (models/pi05/options.py)")
     args = p.parse_args(argv)
 
     fixtures, _ = load_fixtures(args.fixtures)
     start = time.perf_counter()
-    engine = Pi05Engine.load(args.config)
+    engine = Pi05Engine.load(args.config, options=get_options(args.variant))
     jax.block_until_ready(engine.params)
     load_ms = (time.perf_counter() - start) * 1000.0
     return run(engine, fixtures, iters=args.iters, label=args.label, results_root=results_root, load_ms=load_ms)

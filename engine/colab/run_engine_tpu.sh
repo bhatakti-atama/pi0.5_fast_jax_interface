@@ -39,12 +39,12 @@ for config in "${CONFIGS[@]}"; do
   floor="results/phase1/noise-floor-$config-cpu-vs-tpu.json"
 
   echo "== $config: parity (engine vs openpi on this TPU; first run downloads the checkpoint, ~12 GB)"
-  (cd engine && "$PY" -m bench.parity --config "$config" --fixtures "../$fx" --floor "../$floor" --label e0-tpu) \
+  (cd engine && "$PY" -m bench.parity --config "$config" --fixtures "../$fx" --floor "../$floor" --label e0-tpu --variant e0) \
     || echo "   PARITY FAILED for $config: the benchmark still runs, but E0 isn't signed off. Send Claude the output."
   save
 
   echo "== $config: benchmark"
-  (cd engine && "$PY" -m bench.bench_engine --config "$config" --fixtures "../$fx" --label e0) \
+  (cd engine && "$PY" -m bench.bench_engine --config "$config" --fixtures "../$fx" --label e0 --variant e0) \
     || echo "   BENCHMARK FAILED for $config: continuing with the next config. Send Claude the output."
   save
 done

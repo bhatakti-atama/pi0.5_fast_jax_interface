@@ -24,6 +24,7 @@ from benchlib import collect_metadata, result_path, write_result
 from fixtures import load_fixtures
 from metrics import compare_sets
 from models.pi05.engine import Pi05Engine
+from models.pi05.options import VARIANTS, get_options
 
 
 def run(argv: list[str] | None = None, results_root: Path = Path("../results")) -> tuple[int, Path]:
@@ -32,13 +33,14 @@ def run(argv: list[str] | None = None, results_root: Path = Path("../results")) 
     p.add_argument("--fixtures", required=True, type=Path, help="openpi's fixtures from the same device type")
     p.add_argument("--floor", required=True, type=Path, help="noise-floor JSON giving the tolerance")
     p.add_argument("--label", required=True)
+    p.add_argument("--variant", choices=list(VARIANTS), default="e2", help="engine options (models/pi05/options.py)")
     args = p.parse_args(argv)
 
     fixtures, fx_meta = load_fixtures(args.fixtures)
     floor = json.loads(args.floor.read_text())["results"]
     tolerance = {"max_abs": floor["worst_max_abs"], "rel_l2": floor["worst_rel_l2"]}
 
-    engine = Pi05Engine.load(args.config)
+    engine = Pi05Engine.load(args.config, options=get_options(args.variant))
     ours, theirs = {}, {}
     for f in fixtures:
         ours[f.id] = engine.model_actions(engine.preprocessor.inputs(f.obs), f.noise)
@@ -48,7 +50,7 @@ def run(argv: list[str] | None = None, results_root: Path = Path("../results")) 
     cmp = compare_sets(ours, theirs)
     passed = cmp["worst_max_abs"] <= tolerance["max_abs"] and cmp["worst_rel_l2"] <= tolerance["rel_l2"]
     results = {"passed": passed, "tolerance": tolerance, **cmp}
-    meta = {**collect_metadata(args.config, f"parity-{args.label}"), "fixtures": str(args.fixtures),
+    meta = {**collect_metadata(args.config, f"parity-{args.label}"), "variant": args.variant, "fixtures": str(args.fixtures),
             "fixtures_meta": fx_meta, "floor": str(args.floor)}
     path = write_result(
         result_path("phase3", jax.devices()[0].device_kind, args.config, f"parity-{args.label}", root=results_root),

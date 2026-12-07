@@ -30,6 +30,7 @@ import models.pi05  # noqa: F401  (puts reference/ on sys.path)
 from benchlib import collect_metadata, device_slug, result_path, write_result
 from fixtures import load_fixtures
 from models.pi05.engine import Pi05Engine
+from models.pi05.options import VARIANTS, get_options, name_of
 from trace_summary import load_trace_events, summarize
 
 _WARMUP = 6  # same as reference/trace_openpi.py: the compile call plus 5, so compiling isn't traced
@@ -102,7 +103,7 @@ def run(engine: Pi05Engine, fixtures, *, label: str, results_root: Path, top: in
     path = write_result(
         result_path("phase3", device_kind, engine.cfg.name, label, root=results_root),
         results,
-        collect_metadata(engine.cfg.name, label),
+        {**collect_metadata(engine.cfg.name, label), "variant": name_of(engine.options)},
     )
 
     s10, ds = summaries["num_steps_10"], results["dynamic_slice"]
@@ -121,10 +122,12 @@ def main(argv: list[str] | None = None, results_root: Path = Path("../results"))
     p = argparse.ArgumentParser()
     p.add_argument("--config", default="pi05_libero")
     p.add_argument("--fixtures", required=True, type=Path)
-    p.add_argument("--label", default="e0-trace-summary")
+    p.add_argument("--label", default="e2-trace-summary")
+    p.add_argument("--variant", choices=list(VARIANTS), default="e2", help="engine options (models/pi05/options.py)")
     args = p.parse_args(argv)
     fixtures, _ = load_fixtures(args.fixtures)
-    return run(Pi05Engine.load(args.config), fixtures, label=args.label, results_root=results_root)
+    engine = Pi05Engine.load(args.config, options=get_options(args.variant))
+    return run(engine, fixtures, label=args.label, results_root=results_root)
 
 
 if __name__ == "__main__":
