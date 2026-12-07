@@ -30,9 +30,9 @@ def test_expected_shapes_real_config():
     assert exp["expert/final_norm/kernel"] == (1024, 3072)
 
 
-def _checkpoint_metadata_flat():
+def _checkpoint_metadata_flat(config="pi05_libero"):
     with ocp.PyTreeCheckpointer() as ckptr:
-        meta = ckptr.metadata(CHECKPOINT_ROOT / "pi05_libero" / "params")
+        meta = ckptr.metadata(CHECKPOINT_ROOT / config / "params")
     tree = meta.item_metadata.tree if hasattr(meta, "item_metadata") else meta
     out = {}
 
@@ -41,15 +41,17 @@ def _checkpoint_metadata_flat():
             for k, v in node.items():
                 walk(v, path + [k])
         else:
-            out["/".join(path[1:-1])] = node  # drop leading "params" and trailing "value"
+            # drop the leading "params" and, when present, openpi's trailing "value"
+            out["/".join(path[1:-1] if path[-1] == "value" else path[1:])] = node
 
     walk(tree, [])
     return out
 
 
 @pytest.mark.checkpoint
-def test_mapping_covers_checkpoint_exactly():
-    flat = _checkpoint_metadata_flat()
+@pytest.mark.parametrize("config", ["pi05_libero", "pi05_droid"])
+def test_mapping_covers_checkpoint_exactly(config):
+    flat = _checkpoint_metadata_flat(config)
     stand_ins = {k: np.zeros((1,), np.float32) for k in flat}
     mapped = flatten(from_openpi_tree(stand_ins))  # raises on unmapped or duplicate keys
     exp = expected_shapes(get_config("pi05_libero"))
@@ -70,3 +72,11 @@ def test_load_params_dtype_and_values():
     ref = read_openpi_arrays(CHECKPOINT_ROOT / "pi05_libero" / "params", ["action_out_proj/bias"])["action_out_proj/bias"]
     assert ref.dtype == np.float32
     assert np.array_equal(np.asarray(flat["action_out/bias"]), ref.astype(jnp.bfloat16))
+
+
+@pytest.mark.checkpoint
+@pytest.mark.parametrize("config", ["pi05_libero", "pi05_droid"])
+def test_read_arrays_handles_both_checkpoint_layouts(config):
+    # pi05_libero's array names end in "/value" (saved from nnx state); pi05_droid's don't.
+    out = read_openpi_arrays(CHECKPOINT_ROOT / config / "params", ["action_out_proj/bias"])
+    assert list(out) == ["action_out_proj/bias"] and out["action_out_proj/bias"].shape == (32,)

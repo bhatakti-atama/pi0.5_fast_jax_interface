@@ -181,16 +181,25 @@ def read_openpi_arrays(params_dir: Path, keys: list[str] | None = None, dtype=No
     keys (orbax's partial restore) avoids pulling the whole 12.4 GB float32 file into RAM.
     """
     tree = _metadata_tree(params_dir)
-    flat_meta = {k[len("params/"):-len("/value")]: v for k, v in flatten(tree).items()}
-    wanted = list(flat_meta) if keys is None else keys
-    item = unflatten({f"params/{k}/value": flat_meta[k] for k in wanted})
+    disk = flatten(tree)  # on-disk names, e.g. "params/PaliGemma/.../bias[/value]"
+    # Checkpoints saved from nnx state (pi05_libero) end every name in "/value"; others (pi05_droid)
+    # don't. Like openpi's restore_params, strip it only when every name has it.
+    has_value = all(k.endswith("/value") for k in disk)
+
+    def short(disk_key: str) -> str:
+        k = disk_key[len("params/"):]
+        return k[: -len("/value")] if has_value else k
+
+    by_short = {short(k): k for k in disk}
+    wanted = list(by_short) if keys is None else keys
+    item = unflatten({by_short[k]: disk[by_short[k]] for k in wanted})
     restore_args = jax.tree.map(lambda _: ocp.ArrayRestoreArgs(restore_type=np.ndarray, dtype=dtype), item)
     with ocp.PyTreeCheckpointer() as ckptr:
         restored = ckptr.restore(
             Path(params_dir),
             args=ocp.args.PyTreeRestore(item=item, restore_args=restore_args, partial_restore=keys is not None),
         )
-    return {k[len("params/"):-len("/value")]: np.asarray(v) for k, v in flatten(restored).items()}
+    return {short(k): np.asarray(v) for k, v in flatten(restored).items()}
 
 
 def load_params(ckpt_params_dir: Path, cfg: Pi05Config, dtype=jnp.bfloat16) -> Params:
