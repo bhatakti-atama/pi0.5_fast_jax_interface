@@ -94,3 +94,47 @@ Consequences for E1:
    said, cutting overhead alone can't close that gap. The work itself has to shrink: skip the blank camera
    (E2), shorten the prompt padding (E3), and read fewer weight bytes per step (E4/E5). The steps are the
    furthest from ideal (1.79×), so the suffix still has the most room relative to its size.
+
+### Lessons from E0
+
+**From the TPU run**
+
+1. **Parity holds on real TPU hardware, with more room than on the CPU.** droid used 94% of its rel_l2
+   allowance on the CPU but 63% on the TPU. On the same chip, E0 and openpi run their matmuls on the same
+   hardware units, which most likely round the same way, leaving mainly the compiler version as a difference.
+2. **TPU latency is very steady.** p99 sits only 0.2–0.3 ms above p50 over 200 calls, in both views. For a
+   robot control loop, a predictable 43 ms is worth as much as a fast average.
+3. **Prompt length doesn't change the time.** libero and droid take the same 43.2 ms even though droid's
+   prompt also carries the robot state. Every prompt is padded to 200 tokens, so the TPU does the same
+   work for a short prompt as for a long one. That padding is wasted work, and it's what E3 targets.
+4. **The weights take almost all of the memory.** Peak device memory is 6.73 GB for both E0 and openpi,
+   about the size of ~3.3 B bf16 parameters. Activations and the KV cache are small next to them. The v5e
+   has 16 GB, so memory isn't the limit at batch size 1. What limits each denoising step is how fast those
+   weights can be read.
+5. **Less work around the model helps too.** E0 spends ~2.7 ms on the host (preprocessing plus transfers)
+   vs ~9 ms for openpi's policy wrapper. It compiles in 2.5 s instead of 4.0–4.2 s.
+6. **The newer compiler was a free 9.5 ms.** The same math compiled by JAX/XLA 0.12.1 instead of 0.5.3 is
+   18% faster on device. Because the code and the compiler changed together, the gain can't be split
+   between them. Every later step therefore changes one thing and compares against the step before it.
+7. **Not every number is understood yet.** Loading droid's checkpoint took 338 s vs 71 s for libero. Colab's
+   VM also warns that transparent hugepages are off (slower TPU runtime startup). Neither affects
+   inference latency; both are noted in case startup time ever matters.
+
+**From building it**
+
+8. **"Same answers" means "within rounding noise", not "identical".** bf16 keeps about 3 significant
+   digits, and 10 denoising steps amplify a last-digit difference. The pass line has to be measured (the
+   CPU-vs-TPU noise floor) before it can separate a bug from noise.
+9. **Matching openpi means copying its exact dtypes.** Details such as `(1 + scale)` in bf16, attention
+   logits in f32 then cast down, or which Linear layers run in f32 each moved the error. Most of the work
+   in a same-math rewrite is getting those right.
+10. **droid is naturally more sensitive than libero.** Its error is ~10× libero's, and so is openpi's own
+    run-to-run drift on droid. It's a property of that model, not an engine bug.
+11. **Locating a bug and passing the gate are separate checks.** Stage-by-stage checks (image tokens, KV
+    cache, first velocity) find where a bug is. Only the action-level check decides pass or fail. The stage
+    checks were loosened for JAX-version rounding drift; the gate never was.
+12. **Real checkpoints have quirks that test models don't.** droid's checkpoint names its weights without
+    the trailing `/value` that libero's has. Only loading the real file showed it, so tests run against the
+    real checkpoints as well as tiny random models.
+13. **A whole-branch review before the TPU run paid off.** It caught droid being scored against libero's
+    roofline, and a failed benchmark that would have stopped the next config and cost a Colab session.
