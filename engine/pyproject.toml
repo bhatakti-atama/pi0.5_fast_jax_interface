@@ -1,0 +1,23 @@
+# Phase 3 engine: its own environment on current JAX, separate from openpi's
+# JAX 0.5.3 pin (spec §5). It never imports openpi; it reads openpi's checkpoints directly.
+# Local (CPU only):  uv sync --project engine
+# Colab TPU: see engine/colab/setup_engine_tpu.sh (installs the [tpu] build instead).
+[project]
+name = "pi05-engine"
+version = "0.1.0"
+requires-python = ">=3.12"  # jax 0.12.1 needs 3.12+
+dependencies = [
+    "jax==0.12.1",
+    "numpy",
+    "orbax-checkpoint",
+    "sentencepiece",
+    "pillow",
+    "gcsfs",
+    "pytest",
+]
+
+[project.optional-dependencies]
+tpu = ["jax[tpu]==0.12.1"]
+
+[tool.uv]
+package = false

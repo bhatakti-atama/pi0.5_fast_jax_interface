@@ -76,6 +76,17 @@ The project's RTX 3080 has faulty VRAM, so the lab never touches it unless you s
 
 Run every Phase 1 script from the project root: results are written to `results/` relative to the current folder.
 
+## Setup (Phase 3: the engine)
+
+The engine has its own environment on JAX 0.12.1 and never imports openpi. It reads openpi's checkpoints
+from `~/.cache/openpi` (downloading them on first use).
+
+```bash
+uv sync --project engine
+cd engine && uv run pytest -m "not checkpoint" -v   # fast: tiny random-weight model, CPU only
+uv run pytest -v                                    # also the real-checkpoint parity tests (minutes, ~10 GB RAM)
+```
+
 ## Troubleshooting
 
 - **`401 Invalid Credentials` while downloading a checkpoint:** a stale gcloud login. `reference/openpi_runner.py`
