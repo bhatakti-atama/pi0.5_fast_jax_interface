@@ -12,7 +12,7 @@ action chunk back as fast and as consistently as possible.
 |---|---|---|
 | 1. Baseline | Measure, profile and record stock openpi π0.5 on an RTX 3080 and a TPU v5e | **done** (2026-12-05) |
 | 2. Pallas lab | Practice kernels: tiled elementwise and tiled matmul (quantized matmul deferred) | **done** (2026-12-07) |
-| 3. Engine | Our own π0.5 inference engine; target ≤ 30 ms p50 on a v5e-1 | next |
+| 3. Engine | Our own π0.5 inference engine; target ≤ 30 ms p50 on a v5e-1 | in progress: E0 done (2026-12-07) |
 
 Phase 1 results (`pi05_libero`, device time, typical (p50) / worst 1 in 100 (p99)):
 
@@ -36,6 +36,16 @@ The TPU streams extra bytes at an estimated ~700 GB/s (85% of peak), while openp
 ~390 GB/s, so the suffix very likely has room to gain without quantization. (The 3080 used here turned out
 to have faulty VRAM; its timings passed output checks, but correctness rests on the TPU.) Details: [docs/phase2-lab.md](docs/phase2-lab.md).
 
+Phase 3 results so far (TPU v5e, device time p50 / p99; parity = worst rel_l2 vs. the noise floor):
+
+| Step | `pi05_libero` | `pi05_droid` | Parity (libero / droid) |
+|---|---|---|---|
+| openpi baseline (JAX 0.5.3) | 52.7 / 53.1 ms | 52.4 / 52.8 ms | reference |
+| E0 parity engine (JAX 0.12.1) | 43.2 / 43.4 ms | 43.2 / 43.4 ms | 48% / 63% of floor: pass |
+
+E0 does the same math as openpi; the 9.5 ms gap most likely comes from the newer compiler, not E0's code.
+E1 measures from E0. Details: [docs/phase3-results.md](docs/phase3-results.md).
+
 ## Docs
 
 | Doc | What it's for |
@@ -43,10 +53,12 @@ to have faulty VRAM; its timings passed output checks, but correctness rests on 
 | [docs/primer.md](docs/primer.md) | Start here: the model, the hardware, the tools, a glossary |
 | [docs/phase1-baseline.md](docs/phase1-baseline.md) | Phase 1 results: latency, traces, noise floor, the 3 largest gaps |
 | [docs/phase2-lab.md](docs/phase2-lab.md) | Phase 2 results: Pallas kernels on the 3080 and v5e, and what they mean for Phase 3 |
+| [docs/phase3-results.md](docs/phase3-results.md) | Phase 3 results: each engine step's latency and parity vs. openpi and the ideal |
 | [Design spec](docs/superpowers/specs/2026-12-04-pi05-tpu-inference-engine-design.md) | Goals, bottlenecks (B1–B8), phases, Phase 3 roadmap (E0–E8) |
 | [Phase 1 plan](docs/superpowers/plans/2026-12-04-phase1-baseline.md) | The task-by-task plan, plus as-built notes |
 | [Phase 2 plan](docs/superpowers/plans/2026-12-06-phase2-pallas-lab.md) | The task-by-task plan, plus as-built notes |
-| [docs/colab-tpu-runbook.md](docs/colab-tpu-runbook.md) | Copy-paste Colab cells to rerun Phase 1 or Phase 2 on a TPU |
+| [Phase 3 / E0 plan](docs/superpowers/plans/2026-12-07-phase3-e0-parity-engine.md) | The task-by-task plan, plus as-built notes |
+| [docs/colab-tpu-runbook.md](docs/colab-tpu-runbook.md) | Copy-paste Colab cells to rerun Phase 1, Phase 2 or Phase 3 (E0) on a TPU |
 
 ## Setup (Phase 1: stock openpi)
 

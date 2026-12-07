@@ -1,7 +1,7 @@
 # π0.5 TPU inference engine — design
 
 Date: 2026-12-04
-Status: approved. Phase 1 complete (2026-12-05, results in [docs/phase1-baseline.md](../../phase1-baseline.md)); Phase 2 complete for Labs 1–2 (2026-12-07, results in [docs/phase2-lab.md](../../phase2-lab.md); Lab 3 deferred); Phase 3 next.
+Status: approved. Phase 1 complete (2026-12-05, results in [docs/phase1-baseline.md](../../phase1-baseline.md)); Phase 2 complete for Labs 1–2 (2026-12-07, results in [docs/phase2-lab.md](../../phase2-lab.md); Lab 3 deferred); Phase 3 in progress: E0 done (2026-12-07, results in [docs/phase3-results.md](../../phase3-results.md)).
 Background reading: [docs/primer.md](../../primer.md) (terms used here are defined there)
 
 ## 1. Intent
@@ -307,7 +307,7 @@ Every step follows the same verification rules:
 
 | Step | What | Fixes | Type | Expected effect |
 |---|---|---|---|---|
-| E0 | **Parity engine:** checkpoint loader (orbax → engine param tree), lean π0.5 forward in plain JAX, same math as openpi. Benchmark harness in `engine/bench`. | — | lossless | ≈ baseline latency; this is the foundation |
+| E0 ✅ | **Parity engine:** checkpoint loader (orbax → engine param tree), lean π0.5 forward in plain JAX, same math as openpi. Benchmark harness in `engine/bench`. | — | lossless | ≈ baseline latency; this is the foundation |
 | E1 | **Overhead pass:** remove the per-layer weight slicing (B8), fixed-trip 10-step loop (try unrolled), inputs pre-placed on device, donate buffers, persistent compilation cache, review the trace for gaps | B5, B7, B8 | lossless | up to ~11.6 ms on v5e if B8's slicing disappears entirely; the v5e trace has no idle gaps inside the program, and ~1.1 ms outside it |
 | E2 | **Skip blank cameras:** active-camera count is a static config value; blank slots skip SigLIP and drop out of the prefix | B1 | lossless (masked tokens never got attention) | ~25% fewer prefix FLOPs |
 | E3 | **Prompt length buckets** (e.g. 48/96/200), each compiled ahead of time | B2 | lossless | prefix FLOPs scale with real prompt length |
@@ -330,6 +330,9 @@ E2/E3 for the prefix, E4/E5 for the suffix.
 **Phase 3 definition of done:**
 - [ ] E0–E3 merged, each passing the lossless rule, with p50/p99 deltas
       recorded.
+      E0 done 2026-12-07: lossless on CPU and TPU, device p50 43.2 ms on v5e
+      (openpi 52.7 ms; the gap is most likely XLA 0.12.1 vs 0.5.3, see
+      [docs/phase3-results.md](../../phase3-results.md)).
 - [ ] E4 and E5 evaluated with the full lossy procedure; result and decision
       (default on/off) written down.
 - [ ] E6–E8 evaluated or explicitly deferred with a reason.

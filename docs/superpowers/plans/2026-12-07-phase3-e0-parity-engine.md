@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** not started (written 2026-12-07). Scope: roadmap step **E0** only. E1 onward each get their own plan once E0's numbers are in.
+**Status:** complete (2026-12-07), on the CPU and a Colab TPU v5e-1. Both configs pass action parity on both devices; device p50 43.2 ms on the v5e (openpi 52.7 ms). Results: [docs/phase3-results.md](../../phase3-results.md). The default CPU run passes 53 tests and skips 2 TPU-only ones; those 2 passed on the v5e. Where execution differed from this plan: [As-built notes](#as-built-notes). Scope: roadmap step **E0** only. E1 onward each get their own plan.
 
 **Goal:** A lean, inference-only π0.5 engine in plain JAX. It loads openpi's orbax checkpoints itself, never imports openpi, matches openpi's actions within the measured noise floor, and gets benchmarked on a Colab TPU with the same protocol as the Phase 1 baseline.
 
@@ -321,3 +321,27 @@
 - [ ] **Step 4:** `superpowers:finishing-a-development-branch`.
 
 **Study:** E0 kept the stacked weights on purpose, so Phase 1's finding should still hold (`dynamic-slice` ~22% of device time). E1's plan opens by tracing E0 to confirm that before removing it.
+
+---
+
+## As-built notes
+
+Where execution differed from the plan above, and why. Each change is in the code and covered by tests.
+
+| # | Plan said | What was done | Why |
+|---|---|---|---|
+| 1 | Work in a worktree | Branch `phase3-e0-parity-engine` in the main checkout | `third_party/openpi`, `results/fixtures` and the checkpoint cache are local, git-ignored files, so a worktree wouldn't have them |
+| 2 | `precheck_tpu` exposes `main()` | Also `lower_config(name, num_steps) -> str`, the unit `main()` loops over | The Task 8 test calls it |
+| 3 | `load_params` reads the checkpoint | Added `weights.read_openpi_arrays` (orbax partial restore, optional dtype) and `weights.flatten` | A full float32 restore for the value test would need 12.4 GB of RAM |
+| 4 | openpi CPU runs as written | `XLA_FLAGS=--xla_disable_hlo_passes=while-loop-invariant-code-motion`, under a `systemd-run` memory cap | JAX 0.5.3's CPU XLA hoists bf16→f32 copies of whole weight stacks (7.0 → 3.0 GiB on a probe). The first uncapped run was OOM-killed and crashed VS Code. The flag only moves identical converts, and it's recorded in the fixture metadata |
+| 5 | Stage tolerances 1e-2 | KV cache 3e-2; the 1-step check compares the implied velocity (actions − noise); 1-step and 10-step tests split | JAX 0.5.3 vs 0.12.1 bf16 rounding drift, not a bug: openpi's tokens through our layer 0 match to 4e-5, and our SigLIP under 0.5.3 matches openpi at rel 1.6e-5. The action-level gate (the noise floor) is unchanged |
+| 6 | Checkpoint names end in `/value` | `read_openpi_arrays` handles both layouts | `pi05_droid`'s checkpoint has no `/value` suffixes (openpi strips it only when every name has it) |
+| 7 | — | Added `model.velocity(...)`, shared by the loop body and the 1-step test | One definition of a denoising step |
+| 8 | `test_posemb_sincos` atol 1e-6 | atol 2e-4 | float64 reference vs float32 arguments near 1570 rad, where 1 ulp ≈ 1.2e-4. Code unchanged |
+| 9 | `test_outputs_match_openpi` on the cpu fixtures | Uses the tpu fixture set | Post-processing is host numpy and doesn't depend on the device |
+| 10 | `parity.main()` | `parity.run(argv, results_root) -> (code, path)`; `main()` calls `sys.exit` | Testable; same CLI behavior |
+| 11 | E0 ≈ baseline latency | 9.5 ms faster than openpi on the v5e | Two things changed at once (implementation and XLA 0.5.3 → 0.12.1). Not attributed to E0's code; E1 opens by tracing E0. See [phase3-results.md](../../phase3-results.md#what-e0-tells-e1) |
+| 12 | — | Final-review fixes: stale `.partial` downloads discarded, bytes prompts decoded, no roofline ideal for droid, a benchmark failure no longer aborts the next config, Colab deps pinned to `uv.lock` | Found by the whole-branch review |
+
+Deferred minors: `test_long_prompt_truncates_like_openpi` checks the shape and mask but not the token values;
+`siglip._attention` / `_encoder_layer` take an unused `num_heads` parameter.
