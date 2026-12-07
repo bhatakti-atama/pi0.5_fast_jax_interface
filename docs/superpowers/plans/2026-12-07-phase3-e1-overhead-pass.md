@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** not started (written 2026-12-07). Scope: roadmap step **E1** only.
+**Status:** superseded, never started (2026-12-07). The E0 TPU trace showed JAX 0.12.1 already removed B8's slicing (see [phase3-results.md](../../phase3-results.md), "E0 trace"); E1's batched SigLIP and compilation cache move into E2 (spec §8). Kept for reference. Scope was roadmap step **E1** only.
 
 **Goal:** Remove E0's wasted memory traffic and loop overhead without changing the math: per-layer weights instead of slicing stacked arrays (B8), a fixed-trip denoising loop (B5), one batched SigLIP call instead of three, and a persistent compilation cache. Measure each change on its own against E0 in the same Colab session, then ship the faster combination as E1.
 

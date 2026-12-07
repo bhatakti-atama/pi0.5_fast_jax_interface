@@ -360,6 +360,11 @@ E2/E3 for the prefix, E4/E5 for the suffix.
   config marks as absent: with 3 live cameras it skips nothing, and all 3 are processed. E1, E2, E3,
   the memory bandwidth of the denoising step, and E8 are in scope. Quantization stays deferred (above).
 
+- **E1 folded into E2** (2026-12-07): the E0 TPU trace showed JAX 0.12.1 already removed B8's weight
+  slicing (11.6 → 1.25 ms) and the program has no idle gaps, so per-layer weights and the fixed-trip loop
+  are dropped. E1's cheap lossless items (one batched SigLIP call for all live slots, the persistent
+  compilation cache) move into E2. The E1 plan is superseded.
+
 ## 8b. Calls made by the builder (user can override)
 
 - Separate engine package (approach 2), with openpi isolated in its own
