@@ -168,6 +168,8 @@ Reading it:
 | 3080 vs. TPU v5e, `pi05_libero` | **0.0079** | **0.0069** (mean 0.0042) | [JSON](../results/phase1/noise-floor-pi05_libero-gpu-vs-tpu.json) |
 | Same 3080, two processes, `pi05_droid` | 0.259 | 0.018 (mean 0.0057) | [JSON](../results/phase1/noise-floor-pi05_droid-run-to-run.json) |
 | 3080 vs. TPU v5e, `pi05_droid` | 0.159 | 0.024 (mean 0.0087) | [JSON](../results/phase1/noise-floor-pi05_droid-gpu-vs-tpu.json) |
+| **CPU vs. TPU v5e, `pi05_libero`** (2026-12-07) | **0.0133** | **0.0087** (mean 0.0036) | [JSON](../results/phase1/noise-floor-pi05_libero-cpu-vs-tpu.json) |
+| **CPU vs. TPU v5e, `pi05_droid`** (2026-12-07) | **0.254** | **0.024** (mean 0.0082) | [JSON](../results/phase1/noise-floor-pi05_droid-cpu-vs-tpu.json) |
 
 The run-to-run difference is about one bf16 rounding step on a few values, amplified through 10 denoising
 steps. Inputs and noise were verified identical. It shrinks but doesn't vanish with
@@ -180,6 +182,15 @@ but two runs on the *same* 3080 differ by even more (0.259). The likely reason i
 fed LIBERO frames, which are unlike its training data, so tiny rounding differences grow through the 10
 denoising steps. The TPU computes the same thing as the GPU. **For Phase 3, use `pi05_libero` for tight
 parity checks**, and give `pi05_droid` a tolerance of about its run-to-run floor.
+
+**Re-measured on healthy hardware (2026-12-07, Phase 3 / E0 Task 1).** Because of the 3080's faulty VRAM,
+openpi was rerun on the desktop CPU with exactly the TPU fixtures' inputs and noise
+(`make_fixtures.py --inputs-from`). The bold CPU-vs-TPU rows are now **Phase 3's lossless tolerance**
+(spec §7.3). The droid row settles the open question: two healthy devices also disagree by 0.25, so
+droid's sensitivity on LIBERO frames is real, not the bad VRAM. The CPU run needed one XLA flag,
+`--xla_disable_hlo_passes=while-loop-invariant-code-motion`: without it, openpi's XLA (JAX 0.5.3)
+converts every stacked bf16 weight array to float32 up front on the CPU (~12 GB extra). With it, the
+conversion happens one layer at a time. The values are the same; it only changes where the conversion happens.
 
 ## The 3 largest gaps, and what Phase 3 should try
 
