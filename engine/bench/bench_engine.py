@@ -1,0 +1,114 @@
+"""Benchmark the engine with the Phase 1 protocol (spec §6, `benchmark` skill), so E0 lines up with openpi's baseline.
+
+Run from engine/ (on Colab: through engine/colab/run_engine_tpu.sh):
+  uv run python -m bench.bench_engine --config pi05_libero --fixtures ../results/fixtures/pi05_libero/tpu
+
+The result keys match reference/bench_openpi.py:
+- device view: inputs placed on the device once; num_steps=10 and num_steps=1, each with
+  its first (compiling) call timed separately, then 5 warmup calls, then `iters` timed calls;
+  the stage split (prefix vs per denoising step) comes from the two p50s;
+- end-to-end view: numpy observation in → numpy robot actions out, cycling through all fixtures.
+Plus `ideal` (spec §4.2's roofline estimate for this TPU) and `load_ms` (checkpoint load time).
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import time
+from pathlib import Path
+
+import jax
+
+import models.pi05  # noqa: F401  (puts reference/ on sys.path)
+from benchlib import collect_metadata, result_path, stage_split, summarize_ms, time_calls, write_result
+from fixtures import Fixture, load_fixtures
+from models.pi05.engine import Pi05Engine
+
+_WARMUP = 6  # 1 compile call + 5 warmup calls (benchlib.time_calls convention)
+
+# Spec §4.2 ideal times for pi05_libero (prefix compute-bound, 10 suffix steps memory-bound), in ms.
+_IDEAL = {"TPU v5 lite": (23.0, 8.0), "TPU v6 lite": (5.0, 4.0)}
+
+
+def ideal_for(device_kind: str, total_p50_ms: float) -> dict:
+    if device_kind not in _IDEAL:
+        return {"prefix_ms": None, "suffix_total_ms": None, "total_ms": None, "measured_over_ideal": None}
+    prefix, suffix = _IDEAL[device_kind]
+    total = prefix + suffix
+    return {"prefix_ms": prefix, "suffix_total_ms": suffix, "total_ms": total, "measured_over_ideal": total_p50_ms / total}
+
+
+def _device_view(engine: Pi05Engine, fixture: Fixture, num_steps: int, iters: int) -> tuple[dict, float]:
+    call = engine.device_call(engine.preprocessor.inputs(fixture.obs), fixture.noise, num_steps=num_steps)
+    # The first call compiles (once per num_steps): a robot pays it at startup, not per request.
+    start = time.perf_counter()
+    jax.block_until_ready(call())
+    first_ms = (time.perf_counter() - start) * 1000.0
+    return summarize_ms(time_calls(call, warmup=_WARMUP - 1, iters=iters)), first_ms
+
+
+def _peak_memory_bytes() -> int | None:
+    stats = jax.devices()[0].memory_stats()  # None on the CPU backend
+    return None if stats is None else stats.get("peak_bytes_in_use")
+
+
+def run(engine: Pi05Engine, fixtures: list[Fixture], *, iters: int, label: str, results_root: Path,
+        load_ms: float | None = None) -> Path:
+    s10, first10 = _device_view(engine, fixtures[0], num_steps=10, iters=iters)
+    s1, first1 = _device_view(engine, fixtures[0], num_steps=1, iters=iters)
+
+    # End to end: engine.infer returns numpy, which already waited for the device, so no extra block.
+    cycle = itertools.cycle(fixtures)
+
+    def e2e():
+        f = next(cycle)
+        return engine.infer(f.obs, f.noise)
+
+    e2e_samples = time_calls(e2e, warmup=_WARMUP, iters=iters, block=lambda r: r)
+
+    device_kind = jax.devices()[0].device_kind
+    results = {
+        "device": {
+            "num_steps_10": s10,
+            "num_steps_1": s1,
+            "stage_split": stage_split(s1["p50"], s10["p50"]),
+            "first_call_ms": {"num_steps_10": first10, "num_steps_1": first1},
+            "fixture": fixtures[0].id,
+        },
+        "end_to_end": summarize_ms(e2e_samples),
+        "peak_memory_bytes": _peak_memory_bytes(),
+        "ideal": ideal_for(device_kind, s10["p50"]),
+        "load_ms": load_ms,
+    }
+    path = write_result(
+        result_path("phase3", device_kind, engine.cfg.name, label, root=results_root),
+        results,
+        collect_metadata(engine.cfg.name, label),
+    )
+    split = results["device"]["stage_split"]
+    print(f"device p50/p99 (10 steps): {s10['p50']:.2f} / {s10['p99']:.2f} ms")
+    print(f"prefix ~{split['prefix_ms']:.2f} ms, per step ~{split['per_step_ms']:.3f} ms")
+    print(f"end-to-end p50/p99: {results['end_to_end']['p50']:.2f} / {results['end_to_end']['p99']:.2f} ms")
+    print(f"wrote {path}")
+    return path
+
+
+def main(argv: list[str] | None = None, results_root: Path = Path("../results")) -> Path:
+    p = argparse.ArgumentParser()
+    p.add_argument("--config", required=True)
+    p.add_argument("--fixtures", required=True, type=Path)
+    p.add_argument("--iters", type=int, default=200)
+    p.add_argument("--label", default="e0")
+    args = p.parse_args(argv)
+
+    fixtures, _ = load_fixtures(args.fixtures)
+    start = time.perf_counter()
+    engine = Pi05Engine.load(args.config)
+    jax.block_until_ready(engine.params)
+    load_ms = (time.perf_counter() - start) * 1000.0
+    return run(engine, fixtures, iters=args.iters, label=args.label, results_root=results_root, load_ms=load_ms)
+
+
+if __name__ == "__main__":
+    main()

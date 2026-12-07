@@ -1,0 +1,49 @@
+"""Compile-check the real π0.5 program for a TPU, on any machine, without weights or a TPU.
+
+`jax.jit(f).trace(*shapes).lower(lowering_platforms=("tpu",))` runs JAX's lowering for a
+TPU target from shapes and dtypes alone (`ShapeDtypeStruct`), so a shape or dtype mistake
+in the full-size model shows up locally in seconds instead of on Colab (same idea as
+lab/common/tpu_lower.py). What it can't catch: TPU memory limits and errors from the final
+XLA compile on the chip.
+
+Run from engine/:  uv run python -m tools.precheck_tpu
+"""
+
+from __future__ import annotations
+
+import jax
+import jax.numpy as jnp
+
+from models.pi05 import model
+from models.pi05.config import get_config
+from models.pi05.weights import expected_shapes, unflatten
+
+CONFIGS = ("pi05_libero", "pi05_droid")
+
+
+def lower_config(name: str, num_steps: int) -> str:
+    cfg = get_config(name)
+    spec = jax.ShapeDtypeStruct
+    params = unflatten({k: spec(s, jnp.bfloat16) for k, s in expected_shapes(cfg).items()})
+    n, t = cfg.siglip.image_size, cfg.max_token_len
+    inputs = model.Inputs(
+        images=spec((1, cfg.num_slots, n, n, 3), jnp.float32),
+        image_masks=spec((1, cfg.num_slots), jnp.bool_),
+        tokens=spec((1, t), jnp.int32),
+        token_mask=spec((1, t), jnp.bool_),
+        state=spec((1, cfg.action_dim), jnp.float32),
+    )
+    noise = spec((1, cfg.action_horizon, cfg.action_dim), jnp.float32)
+    fn = model.make_sample_fn(cfg, num_steps)
+    return fn.trace(params, inputs, noise).lower(lowering_platforms=("tpu",)).as_text()
+
+
+def main() -> None:
+    for name in CONFIGS:
+        for steps in (1, 10):
+            lower_config(name, steps)
+            print(f"OK  {name} num_steps={steps}")
+
+
+if __name__ == "__main__":
+    main()
