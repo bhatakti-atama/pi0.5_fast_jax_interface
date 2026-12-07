@@ -1,0 +1,18 @@
+# TPU v5e (Colab), 2026-12-07: re-run of the TPU interpret-mode tests after the JAX_PLATFORMS fix.
+# Command: cd lab && JAX_PLATFORMS=tpu,cpu .venv/bin/python -m pytest -v tests/test_env.py tests/test_lab2.py -k "interpret or accumulates" 2>&1 | tail -15
+# Tail of the output as copied from the Colab cell (the cell itself printed only the last 15 lines):
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn0] PASSED               [ 53%]
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn1] PASSED               [ 61%]
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn2] PASSED               [ 69%]
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn3] PASSED               [ 76%]
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn4] PASSED               [ 84%]
+tests/test_lab2.py::test_reduction_axis_accumulates_not_overwrites[matmul_tpu-blocks0] PASSED [ 92%]
+tests/test_lab2.py::test_reduction_axis_accumulates_not_overwrites[matmul_gpu-blocks1] PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/jax/_src/cloud_tpu_init.py:90
+  /content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. [...]
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================ 13 passed, 12 deselected, 1 warning in 16.23s =================

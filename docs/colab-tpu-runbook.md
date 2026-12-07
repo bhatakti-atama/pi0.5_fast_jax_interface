@@ -1,4 +1,9 @@
-# Colab TPU runbook (Phase 1, Task 9)
+# Colab TPU runbook
+
+Two parts: [Phase 1](#phase-1--stock-openpi-baseline) (stock openpi baseline) and
+[Phase 2](#phase-2--pallas-lab) (the Pallas lab kernels). Both use the same tarball and Drive folder.
+
+# Phase 1 — stock openpi baseline
 
 Runs the same Phase 1 measurements on a Colab TPU: fixtures, benchmarks, a trace.
 You run the cells; each one lists what success looks like. Plan for about 1–1.5 hours, most of it
@@ -107,3 +112,88 @@ Then ask Claude to run Task 10's GPU-vs-TPU comparison and finish the write-up.
   the setup-script fix. Re-running cell 4 works (step 3 is skipped once openpi's environment exists).
 - Trace summary says `busy 0.0 ms, kernels/call 0`: the tarball predates TPU trace support. The trace
   itself is fine; summarize it on the desktop after bringing results home.
+
+# Phase 2 — Pallas lab
+
+Runs the lab's tests with real TPU compiles (until now the TPU kernels were only simulated in
+interpret mode), then the Lab 1 and Lab 2 benchmarks with block sweeps. No checkpoints to download,
+so it's much quicker than Phase 1: plan for about 20–30 minutes.
+
+## Before you start (on your desktop)
+
+```bash
+cd ~/projects/pi0.5_fast_jax_interface
+(cd lab && uv run pytest -q && uv run python -m tools.precheck_tpu)   # all local checks, CPU only
+bash reference/colab/pack.sh
+```
+The checks should end with `... passed` and `N/N TPU sweep configs lower for TPU`. Fix anything they
+report before spending TPU time. Then upload `pi05-engine.tar.gz` to `MyDrive/pi05_engine/`, replacing
+the old one.
+
+## Cells
+
+New notebook, **Runtime → Change runtime type → v5e-1 TPU**.
+
+**Cell 1: which TPU did we get?**
+```python
+!ls /dev/accel* /dev/vfio 2>/dev/null; nproc
+```
+Expected: TPU device files listed. Write down the TPU type Colab shows.
+
+**Cell 2: Drive + project code**
+```python
+from google.colab import drive
+drive.mount('/content/drive')
+!rm -rf /content/pi05 && mkdir -p /content/pi05 && tar -xzf /content/drive/MyDrive/pi05_engine/pi05-engine.tar.gz -C /content/pi05
+%cd /content/pi05
+!ls lab
+```
+Expected: `colab  common  conftest.py  lab1_elementwise  lab2_matmul  pyproject.toml ...`
+
+**Cell 3: lab environment (2–5 min)**
+```python
+import os
+os.environ["PATH"] = "/root/.local/bin:" + os.environ["PATH"]
+!bash lab/colab/setup_lab_tpu.sh
+```
+Expected last line: `JAX 0.12.1 devices: [TpuDevice(id=0, ...)]`
+
+**Cell 4: tests + benchmarks (15–25 min, keep nothing else running)**
+```python
+!bash lab/colab/run_lab_tpu.sh /content/drive/MyDrive/pi05_engine/results
+```
+Expected, in order:
+- `== 1/3 tests`: ends with `N passed` (no `gpu` tests run here; they're skipped). If any `tpu` test
+  fails, the script carries on: the benchmarks record failing block sizes as failures, and the test
+  log is saved as `results/phase2/tpu-tests.log`.
+- `== 2/3 Lab 1`: a table of block sizes with GB/s and % of peak bandwidth, then `wrote results/phase2/tpu-v5-lite-lab1-gelu-sweep.json`.
+- `== 3/3 Lab 2`: tables for `prefix_mlp` and `suffix_mlp`, then `wrote results/phase2/tpu-v5-lite-lab2-matmul-sweep.json`.
+
+**Cell 5: fixed per-call cost and streaming bandwidth probe (1–2 min)**
+```python
+!cd lab && JAX_PLATFORMS=tpu .venv/bin/python -m probes.tpu_overhead 2>&1 | grep -v -i warn
+!cp -r results/phase2/. /content/drive/MyDrive/pi05_engine/results/phase2/
+```
+Expected: five timing lines, then `estimate: extra bytes stream at ... GB/s; fixed cost per call ... ms`
+and `wrote results/phase2/tpu-v5-lite-overhead-probe-probe.json`. (Phase 2's estimate, from an interactive
+run: ~700 GB/s and ~0.19 ms.)
+
+## Disconnected?
+
+Re-run cells 2 and 3 (cell 3 skips finished steps), then cell 4. Results from finished steps are
+already in `MyDrive/pi05_engine/results/phase2/`.
+
+## Bringing results home
+
+Download `MyDrive/pi05_engine/results/phase2/` into the project's `results/phase2/`, then ask Claude
+to finish Phase 2 (Task 7: TPU notes and write-up). If Colab gave you something other than a v5e,
+that's fine: results record the device, and v6e has peak numbers built in (other types save timings
+without % of peak).
+
+## If something fails (Phase 2)
+
+- `JAX 0.12.1 devices: [CpuDevice...]`: the TPU build didn't install. Re-run cell 3 and send Claude its output.
+- Many sweep lines say `failed: ... VMEM` or `... block shape`: expected for some block sizes (that's what
+  the sweep is for). Only a problem if *every* config of a shape fails.
+- A line says `wrong:`: a block size returned incorrect numbers. It's excluded from the results. Tell Claude,
+  since on TPU that points at a kernel bug, not hardware.

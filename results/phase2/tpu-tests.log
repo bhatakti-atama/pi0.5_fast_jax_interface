@@ -1,0 +1,427 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /content/pi05/lab/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /content/pi05/lab
+configfile: pytest.ini
+testpaths: tests
+collecting ... collected 47 items
+
+tests/test_common.py::test_peak_for_known_and_unknown PASSED             [  2%]
+tests/test_common.py::test_matmul_cost_bytes_and_intensity PASSED        [  4%]
+tests/test_common.py::test_ideal_ms_takes_the_slower_roof PASSED         [  6%]
+tests/test_common.py::test_achieved_with_peak PASSED                     [  8%]
+tests/test_common.py::test_achieved_without_peak_has_null_percentages PASSED [ 10%]
+tests/test_common.py::test_assert_close_passes_rounding_and_catches_wrong_tile PASSED [ 12%]
+tests/test_common.py::test_pad_rows PASSED                               [ 14%]
+tests/test_common.py::test_bench_divides_by_reps_and_excludes_first_call PASSED [ 17%]
+tests/test_common.py::test_sweep_records_failures_and_continues PASSED   [ 19%]
+tests/test_common.py::test_sweep_checks_output_before_timing PASSED      [ 21%]
+tests/test_env.py::test_jax_version PASSED                               [ 23%]
+tests/test_env.py::test_gpu_pallas_smoke SKIPPED (needs a gpu, runni...) [ 25%]
+tests/test_env.py::test_tpu_interpret_smoke FAILED                       [ 27%]
+tests/test_lab1.py::test_matches_reference_interpret[shape0-block0] PASSED [ 29%]
+tests/test_lab1.py::test_matches_reference_interpret[shape1-block1] PASSED [ 31%]
+tests/test_lab1.py::test_matches_reference_interpret[shape2-block2] PASSED [ 34%]
+tests/test_lab1.py::test_matches_reference_gpu[shape0-block0] SKIPPED    [ 36%]
+tests/test_lab1.py::test_matches_reference_gpu[shape1-block1] SKIPPED    [ 38%]
+tests/test_lab1.py::test_matches_reference_gpu[shape2-block2] SKIPPED    [ 40%]
+tests/test_lab1.py::test_matches_reference_gpu[shape3-block3] SKIPPED    [ 42%]
+tests/test_lab1.py::test_scale_and_bias_are_per_column PASSED            [ 44%]
+tests/test_lab1.py::test_rejects_non_dividing_block PASSED               [ 46%]
+tests/test_lab1.py::test_wrapper_is_jitted PASSED                        [ 48%]
+tests/test_lab1.py::test_gpu_rejects_blocks_over_triton_limit SKIPPED    [ 51%]
+tests/test_lab1.py::test_interpret_allows_large_blocks PASSED            [ 53%]
+tests/test_lab2.py::test_tpu_kernel_interpret[mkn0] FAILED               [ 55%]
+tests/test_lab2.py::test_tpu_kernel_interpret[mkn1] FAILED               [ 57%]
+tests/test_lab2.py::test_tpu_kernel_interpret[mkn2] FAILED               [ 59%]
+tests/test_lab2.py::test_tpu_kernel_interpret[mkn3] FAILED               [ 61%]
+tests/test_lab2.py::test_tpu_kernel_interpret[mkn4] FAILED               [ 63%]
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn0] PASSED               [ 65%]
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn1] PASSED               [ 68%]
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn2] PASSED               [ 70%]
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn3] PASSED               [ 72%]
+tests/test_lab2.py::test_gpu_kernel_interpret[mkn4] PASSED               [ 74%]
+tests/test_lab2.py::test_gpu_kernel_real_shapes[prefix_mlp] SKIPPED      [ 76%]
+tests/test_lab2.py::test_gpu_kernel_real_shapes[suffix_mlp] SKIPPED      [ 78%]
+tests/test_lab2.py::test_tpu_kernel_real_shapes[prefix_mlp] PASSED       [ 80%]
+tests/test_lab2.py::test_tpu_kernel_real_shapes[suffix_mlp] PASSED       [ 82%]
+tests/test_lab2.py::test_reduction_axis_accumulates_not_overwrites[matmul_tpu-blocks0] FAILED [ 85%]
+tests/test_lab2.py::test_reduction_axis_accumulates_not_overwrites[matmul_gpu-blocks1] PASSED [ 87%]
+tests/test_lab2.py::test_rejects_non_dividing_k[matmul_tpu] PASSED       [ 89%]
+tests/test_lab2.py::test_rejects_non_dividing_k[matmul_gpu] PASSED       [ 91%]
+tests/test_lab2.py::test_rejects_non_dividing_n[matmul_tpu] PASSED       [ 93%]
+tests/test_lab2.py::test_rejects_non_dividing_n[matmul_gpu] PASSED       [ 95%]
+tests/test_lab2.py::test_wrappers_are_jitted PASSED                      [ 97%]
+tests/test_lab2.py::test_amortized_xla_baseline_is_not_merged SKIPPED    [100%]
+
+=================================== FAILURES ===================================
+___________________________ test_tpu_interpret_smoke ___________________________
+
+    def test_tpu_interpret_smoke():
+        # A 2-step reduction: the VMEM scratch must persist across grid steps, which
+        # is the TPU feature Lab 2's matmul accumulator relies on.
+        def sum_kernel(x_ref, o_ref, acc_ref):
+            @pl.when(pl.program_id(0) == 0)
+            def _():
+                acc_ref[...] = jnp.zeros_like(acc_ref)
+    
+            acc_ref[...] += x_ref[...]
+    
+            @pl.when(pl.program_id(0) == pl.num_programs(0) - 1)
+            def _():
+                o_ref[...] = acc_ref[...]
+    
+        x = jnp.ones((16, 128), jnp.float32)
+        out = pl.pallas_call(
+            sum_kernel,
+            out_shape=jax.ShapeDtypeStruct((8, 128), jnp.float32),
+            grid=(2,),
+            in_specs=[pl.BlockSpec((8, 128), lambda i: (i, 0))],
+            out_specs=pl.BlockSpec((8, 128), lambda i: (0, 0)),
+            scratch_shapes=[pltpu.VMEM((8, 128), jnp.float32)],
+            interpret=pltpu.InterpretParams(),
+        )(x)
+>       np.testing.assert_array_equal(np.asarray(out), np.full((8, 128), 2.0, np.float32))
+                                      ^^^^^^^^^^^^^^^
+
+tests/test_env.py:49: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/jax/_src/array.py:431: in __array__
+    return np.asarray(self._value, dtype=dtype, **kwds)  # pyrefly: ignore[no-matching-overload]
+                      ^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/jax/_src/profiler.py:574: in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[JaxRuntimeError('INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):\n  File "/cont...d in --jax_platforms or the JAX_PLATFORMS environment variable.') raised in repr()] ArrayImpl object at 0x7d2b3eae5e50>
+
+    @property
+    @functools.partial(profiler.annotate_function, name="np.asarray(jax.Array)")
+    def _value(self) -> np.ndarray:
+      self._check_if_deleted()
+    
+      if self._npy_value is None:
+        # TODO(yashkatariya): Merge `_process_has_full_value_in_mcjax` with
+        # is_fully_addressable.
+        # is_fully_addressable return False if addressable_device_list is empty.
+        if (not self.is_fully_addressable and
+            not _process_has_full_value_in_mcjax(self.sharding, self.shape)):
+          raise RuntimeError(
+              "Fetching value for `jax.Array` that spans non-addressable"
+              " (non process local) devices is not possible. You can use"
+              " `jax.experimental.multihost_utils.process_allgather` to print the"
+              " global array or use `.addressable_shards` method of jax.Array to"
+              " inspect the addressable (process local) shards."
+          )
+    
+        # Copy the entire array to host in one go.
+>       npy_value, did_copy = self._to_np_array_did_copy()
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       jax.errors.JaxRuntimeError: INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 815, in _wrapped_callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 495, in _callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 425, in io_callback_impl
+E       RuntimeError: jax.io_callback failed to find a local CPU device to place the inputs on. Make sure "cpu" is listed in --jax_platforms or the JAX_PLATFORMS environment variable.
+
+.venv/lib/python3.12/site-packages/jax/_src/array.py:671: JaxRuntimeError
+_______________________ test_tpu_kernel_interpret[mkn0] ________________________
+
+mkn = (64, 256, 256)
+
+    @pytest.mark.parametrize("mkn", SMALL)
+    def test_tpu_kernel_interpret(mkn):
+        a, b = make_ab(mkn, seed=0)
+>       out = matmul_tpu(a, b, bm=16, bn=128, bk=128, interpret=True)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_lab2.py:20: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+xs = [<jax._src.core.Token object at 0x7d3056c2db80>]
+shardings = [NamedSharding(mesh=Mesh('x': 1, axis_types=(Auto,)), spec=P('x',), memory_kind=device)]
+layouts = [None], copy_semantics = [ArrayCopySemantics.REUSE_INPUT]
+
+    def _token_shard_arg(xs, shardings, layouts, copy_semantics):
+      results = []
+      for x, sharding, layout in safe_zip(xs, shardings, layouts):
+        assert layout is None
+>       x.block_until_ready()
+E       jax.errors.JaxRuntimeError: INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 815, in _wrapped_callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 495, in _callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 425, in io_callback_impl
+E       RuntimeError: jax.io_callback failed to find a local CPU device to place the inputs on. Make sure "cpu" is listed in --jax_platforms or the JAX_PLATFORMS environment variable.
+E       --------------------
+E       For simplicity, JAX has removed its internal frames from the traceback of the following exception. Set JAX_TRACEBACK_FILTERING=off to include these.
+
+.venv/lib/python3.12/site-packages/jax/_src/array.py:1439: JaxRuntimeError
+_______________________ test_tpu_kernel_interpret[mkn1] ________________________
+
+mkn = (16, 512, 1024)
+
+    @pytest.mark.parametrize("mkn", SMALL)
+    def test_tpu_kernel_interpret(mkn):
+        a, b = make_ab(mkn, seed=0)
+        out = matmul_tpu(a, b, bm=16, bn=128, bk=128, interpret=True)
+        assert out.shape == (mkn[0], mkn[2]) and out.dtype == jnp.bfloat16
+>       assert_close(out, matmul_ref(a, b, dtype=jnp.float32))
+
+tests/test_lab2.py:22: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+common/check.py:33: in assert_close
+    o, r = _f32(out), _f32(ref)
+           ^^^^^^^^^
+common/check.py:14: in _f32
+    return np.asarray(a, dtype=np.float32)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/jax/_src/array.py:431: in __array__
+    return np.asarray(self._value, dtype=dtype, **kwds)  # pyrefly: ignore[no-matching-overload]
+                      ^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/jax/_src/profiler.py:574: in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[JaxRuntimeError('INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):\n  File "/cont...d in --jax_platforms or the JAX_PLATFORMS environment variable.') raised in repr()] ArrayImpl object at 0x7d3056cceb50>
+
+    @property
+    @functools.partial(profiler.annotate_function, name="np.asarray(jax.Array)")
+    def _value(self) -> np.ndarray:
+      self._check_if_deleted()
+    
+      if self._npy_value is None:
+        # TODO(yashkatariya): Merge `_process_has_full_value_in_mcjax` with
+        # is_fully_addressable.
+        # is_fully_addressable return False if addressable_device_list is empty.
+        if (not self.is_fully_addressable and
+            not _process_has_full_value_in_mcjax(self.sharding, self.shape)):
+          raise RuntimeError(
+              "Fetching value for `jax.Array` that spans non-addressable"
+              " (non process local) devices is not possible. You can use"
+              " `jax.experimental.multihost_utils.process_allgather` to print the"
+              " global array or use `.addressable_shards` method of jax.Array to"
+              " inspect the addressable (process local) shards."
+          )
+    
+        # Copy the entire array to host in one go.
+>       npy_value, did_copy = self._to_np_array_did_copy()
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       jax.errors.JaxRuntimeError: INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 815, in _wrapped_callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 495, in _callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 425, in io_callback_impl
+E       RuntimeError: jax.io_callback failed to find a local CPU device to place the inputs on. Make sure "cpu" is listed in --jax_platforms or the JAX_PLATFORMS environment variable.
+
+.venv/lib/python3.12/site-packages/jax/_src/array.py:671: JaxRuntimeError
+_______________________ test_tpu_kernel_interpret[mkn2] ________________________
+
+mkn = (100, 256, 512)
+
+    @pytest.mark.parametrize("mkn", SMALL)
+    def test_tpu_kernel_interpret(mkn):
+        a, b = make_ab(mkn, seed=0)
+>       out = matmul_tpu(a, b, bm=16, bn=128, bk=128, interpret=True)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_lab2.py:20: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+xs = [<jax._src.core.Token object at 0x7d3056c2d9d0>]
+shardings = [NamedSharding(mesh=Mesh('x': 1, axis_types=(Auto,)), spec=P('x',), memory_kind=device)]
+layouts = [None], copy_semantics = [ArrayCopySemantics.REUSE_INPUT]
+
+    def _token_shard_arg(xs, shardings, layouts, copy_semantics):
+      results = []
+      for x, sharding, layout in safe_zip(xs, shardings, layouts):
+        assert layout is None
+>       x.block_until_ready()
+E       jax.errors.JaxRuntimeError: INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 815, in _wrapped_callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 495, in _callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 425, in io_callback_impl
+E       RuntimeError: jax.io_callback failed to find a local CPU device to place the inputs on. Make sure "cpu" is listed in --jax_platforms or the JAX_PLATFORMS environment variable.
+E       --------------------
+E       For simplicity, JAX has removed its internal frames from the traceback of the following exception. Set JAX_TRACEBACK_FILTERING=off to include these.
+
+.venv/lib/python3.12/site-packages/jax/_src/array.py:1439: JaxRuntimeError
+_______________________ test_tpu_kernel_interpret[mkn3] ________________________
+
+mkn = (10, 1024, 4096)
+
+    @pytest.mark.parametrize("mkn", SMALL)
+    def test_tpu_kernel_interpret(mkn):
+        a, b = make_ab(mkn, seed=0)
+        out = matmul_tpu(a, b, bm=16, bn=128, bk=128, interpret=True)
+        assert out.shape == (mkn[0], mkn[2]) and out.dtype == jnp.bfloat16
+>       assert_close(out, matmul_ref(a, b, dtype=jnp.float32))
+
+tests/test_lab2.py:22: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+common/check.py:33: in assert_close
+    o, r = _f32(out), _f32(ref)
+           ^^^^^^^^^
+common/check.py:14: in _f32
+    return np.asarray(a, dtype=np.float32)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/jax/_src/array.py:431: in __array__
+    return np.asarray(self._value, dtype=dtype, **kwds)  # pyrefly: ignore[no-matching-overload]
+                      ^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/jax/_src/profiler.py:574: in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[JaxRuntimeError('INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):\n  File "/cont...d in --jax_platforms or the JAX_PLATFORMS environment variable.') raised in repr()] ArrayImpl object at 0x7d3056cce050>
+
+    @property
+    @functools.partial(profiler.annotate_function, name="np.asarray(jax.Array)")
+    def _value(self) -> np.ndarray:
+      self._check_if_deleted()
+    
+      if self._npy_value is None:
+        # TODO(yashkatariya): Merge `_process_has_full_value_in_mcjax` with
+        # is_fully_addressable.
+        # is_fully_addressable return False if addressable_device_list is empty.
+        if (not self.is_fully_addressable and
+            not _process_has_full_value_in_mcjax(self.sharding, self.shape)):
+          raise RuntimeError(
+              "Fetching value for `jax.Array` that spans non-addressable"
+              " (non process local) devices is not possible. You can use"
+              " `jax.experimental.multihost_utils.process_allgather` to print the"
+              " global array or use `.addressable_shards` method of jax.Array to"
+              " inspect the addressable (process local) shards."
+          )
+    
+        # Copy the entire array to host in one go.
+>       npy_value, did_copy = self._to_np_array_did_copy()
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       jax.errors.JaxRuntimeError: INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 815, in _wrapped_callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 495, in _callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 425, in io_callback_impl
+E       RuntimeError: jax.io_callback failed to find a local CPU device to place the inputs on. Make sure "cpu" is listed in --jax_platforms or the JAX_PLATFORMS environment variable.
+
+.venv/lib/python3.12/site-packages/jax/_src/array.py:671: JaxRuntimeError
+_______________________ test_tpu_kernel_interpret[mkn4] ________________________
+
+mkn = (15, 1024, 4096)
+
+    @pytest.mark.parametrize("mkn", SMALL)
+    def test_tpu_kernel_interpret(mkn):
+        a, b = make_ab(mkn, seed=0)
+>       out = matmul_tpu(a, b, bm=16, bn=128, bk=128, interpret=True)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_lab2.py:20: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+xs = [<jax._src.core.Token object at 0x7d2b3e275520>]
+shardings = [NamedSharding(mesh=Mesh('x': 1, axis_types=(Auto,)), spec=P('x',), memory_kind=device)]
+layouts = [None], copy_semantics = [ArrayCopySemantics.REUSE_INPUT]
+
+    def _token_shard_arg(xs, shardings, layouts, copy_semantics):
+      results = []
+      for x, sharding, layout in safe_zip(xs, shardings, layouts):
+        assert layout is None
+>       x.block_until_ready()
+E       jax.errors.JaxRuntimeError: INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 815, in _wrapped_callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 495, in _callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 425, in io_callback_impl
+E       RuntimeError: jax.io_callback failed to find a local CPU device to place the inputs on. Make sure "cpu" is listed in --jax_platforms or the JAX_PLATFORMS environment variable.
+E       --------------------
+E       For simplicity, JAX has removed its internal frames from the traceback of the following exception. Set JAX_TRACEBACK_FILTERING=off to include these.
+
+.venv/lib/python3.12/site-packages/jax/_src/array.py:1439: JaxRuntimeError
+______ test_reduction_axis_accumulates_not_overwrites[matmul_tpu-blocks0] ______
+
+kernel = <PjitFunction of <function matmul_tpu at 0x7d3056ae3380>>
+blocks = {'bm': 16, 'bn': 128, 'bk': 128}
+
+    @pytest.mark.parametrize("kernel,blocks", [(matmul_tpu, dict(bm=16, bn=128, bk=128)),
+                                               (matmul_gpu, dict(bm=16, bn=64, bk=32))])
+    def test_reduction_axis_accumulates_not_overwrites(kernel, blocks):
+        # Every output = sum of 512 ones = 512. A kernel that overwrites its
+        # accumulator per K block instead of adding would give 128 (or 32).
+        a = jnp.ones((16, 512), jnp.bfloat16)
+        b = jnp.ones((512, 128), jnp.bfloat16)
+        out = kernel(a, b, interpret=True, **blocks)
+>       assert float(out.min()) == 512.0 and float(out.max()) == 512.0
+               ^^^^^^^^^^^^^^^^
+
+tests/test_lab2.py:55: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/jax/_src/array.py:329: in __float__
+    return self._value.__float__()
+           ^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/jax/_src/profiler.py:574: in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[JaxRuntimeError('INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):\n  File "/cont...TFORMS environment variable. [TPU_EXECUTE_ERROR=\'\\x10\\x01\']') raised in repr()] ArrayImpl object at 0x7d2b3ed1d750>
+
+    @property
+    @functools.partial(profiler.annotate_function, name="np.asarray(jax.Array)")
+    def _value(self) -> np.ndarray:
+      self._check_if_deleted()
+    
+      if self._npy_value is None:
+        # TODO(yashkatariya): Merge `_process_has_full_value_in_mcjax` with
+        # is_fully_addressable.
+        # is_fully_addressable return False if addressable_device_list is empty.
+        if (not self.is_fully_addressable and
+            not _process_has_full_value_in_mcjax(self.sharding, self.shape)):
+          raise RuntimeError(
+              "Fetching value for `jax.Array` that spans non-addressable"
+              " (non process local) devices is not possible. You can use"
+              " `jax.experimental.multihost_utils.process_allgather` to print the"
+              " global array or use `.addressable_shards` method of jax.Array to"
+              " inspect the addressable (process local) shards."
+          )
+    
+        # Copy the entire array to host in one go.
+>       npy_value, did_copy = self._to_np_array_did_copy()
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       jax.errors.JaxRuntimeError: INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 815, in _wrapped_callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 495, in _callback
+E         File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 425, in io_callback_impl
+E       RuntimeError: jax.io_callback failed to find a local CPU device to place the inputs on. Make sure "cpu" is listed in --jax_platforms or the JAX_PLATFORMS environment variable. [TPU_EXECUTE_ERROR='\x10\x01']
+
+.venv/lib/python3.12/site-packages/jax/_src/array.py:671: JaxRuntimeError
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/jax/_src/cloud_tpu_init.py:90
+  /content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_env.py::test_tpu_interpret_smoke - jax.errors.JaxRuntimeErr...
+FAILED tests/test_lab2.py::test_tpu_kernel_interpret[mkn0] - jax.errors.JaxRu...
+FAILED tests/test_lab2.py::test_tpu_kernel_interpret[mkn1] - jax.errors.JaxRu...
+FAILED tests/test_lab2.py::test_tpu_kernel_interpret[mkn2] - jax.errors.JaxRu...
+FAILED tests/test_lab2.py::test_tpu_kernel_interpret[mkn3] - jax.errors.JaxRu...
+FAILED tests/test_lab2.py::test_tpu_kernel_interpret[mkn4] - jax.errors.JaxRu...
+FAILED tests/test_lab2.py::test_reduction_axis_accumulates_not_overwrites[matmul_tpu-blocks0]
+============= 7 failed, 31 passed, 9 skipped, 1 warning in 23.62s ==============
+Exception ignored in atexit callback: <function clean_up at 0x7d305845dc60>
+Traceback (most recent call last):
+  File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/api.py", line 2947, in clean_up
+    clear_backends(_crash=True)
+  File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/api.py", line 2923, in clear_backends
+    effects_barrier()
+  File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/api.py", line 2832, in effects_barrier
+    dispatch.runtime_tokens.block_until_ready()
+  File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/dispatch.py", line 200, in block_until_ready
+    raise exceptions[0]
+  File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/dispatch.py", line 189, in block_until_ready
+    token.block_until_ready()
+  File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/core.py", line 3114, in block_until_ready
+    self._buf.block_until_ready()
+jax.errors.JaxRuntimeError: INTERNAL: Execute event error: CpuCallback error: Traceback (most recent call last):
+  File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 815, in _wrapped_callback
+  File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 495, in _callback
+  File "/content/pi05/lab/.venv/lib/python3.12/site-packages/jax/_src/callback.py", line 425, in io_callback_impl
+RuntimeError: jax.io_callback failed to find a local CPU device to place the inputs on. Make sure "cpu" is listed in --jax_platforms or the JAX_PLATFORMS environment variable.

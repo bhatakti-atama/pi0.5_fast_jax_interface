@@ -22,8 +22,15 @@ The rules below are non-negotiable. A number measured any other way doesn't go i
 7. **One change at a time.** Compare against the previous step on the same device, JAX version and flags.
    A difference smaller than the run-to-run spread (rerun the baseline to measure it) is noise, not a result.
 8. **Clean device.** Nothing else on the GPU/TPU (`nvidia-smi` on the 3080). On the 3080 set
-   `XLA_PYTHON_CLIENT_PREALLOCATE=false`.
+   `XLA_PYTHON_CLIENT_PREALLOCATE=false`. **Timing runs on the Colab TPU only** while the project's 3080 has
+   faulty VRAM (2026-12-07); 3080 numbers already recorded are timing-only and output-checked.
 9. **Compare to the roofline.** Every reported number sits next to its ideal (primer §2.5 / spec §4.2) as measured ÷ ideal.
+10. **Small kernels: beware the fixed per-call cost.** On the Colab v5e each call pays ~0.19 ms to launch
+    and collect (Phase 2). A single blocked call of a sub-millisecond kernel mostly measures that. Use
+    differences of two sizes, many reps per timed call, or on-device profiler times.
+11. **Amortized timing needs independent inputs.** If repeated ops share an operand, XLA may merge them
+    (Phase 2: the dot merger copied 128 MB of weights). Give each rep its own inputs, and read the compiled
+    HLO before believing a big win over XLA.
 
 ## Metadata saved with every result
 

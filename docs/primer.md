@@ -235,6 +235,10 @@ Rough specs *(published peaks; real code reaches less)*:
 TPUs have a **higher ridge point**: a lot of compute per byte of bandwidth. So
 on a TPU, *more* of our work ends up memory-bound.
 
+**Measured in Phase 2** ([docs/phase2-lab.md](phase2-lab.md)): on the Colab v5e, extra bytes stream at
+~700 GB/s (85% of the published 819), but every call of a compiled program also pays ~0.19 ms of fixed
+cost to launch and collect it. The RTX 3080 reached 77% of its 760 GB/s on a simple elementwise kernel.
+
 ### 2.5 Putting numbers on π0.5 ★
 
 Using the formulas above, with weights in bf16 (2 bytes) *(all estimates)*:
@@ -410,8 +414,9 @@ needs, such as π0.5's suffix. It does little for the **compute-bound** prefix,
 because there the trip wasn't the bottleneck.
 
 Converting on the workbench, inside the matmul kernel, is the part XLA doesn't
-do well on its own. That's why a W4A16 Pallas kernel is one of the toy-lab
-exercises.
+do well on its own. That's why a W4A16 Pallas kernel was planned as a toy-lab
+exercise (deferred in Phase 2 to tackle the memory bottleneck without changing
+numerics first).
 
 **Accuracy check:** quantization changes the numbers slightly, so every
 optimization gets compared to the original: same inputs and the same starting
@@ -429,6 +434,10 @@ Benchmarking is easy to get wrong. The rules:
    comparable.
 5. **Separate what you measure.** Device compute alone, versus end to end
    including moving data between CPU and device.
+6. **Watch the fixed cost per call.** Each call has a fixed launch-and-collect
+   cost (~0.19 ms measured on a v5e). For a 50 ms model it barely matters; for a
+   0.5 ms kernel it's a third of the time. Time small kernels as the difference
+   of two sizes, many repetitions per call, or with the profiler.
 
 **Profiling** shows *where* the time goes. `jax.profiler` records a **trace**: a
 timeline of every kernel that ran on the device and for how long. You open it
@@ -447,7 +456,7 @@ you dump the optimized HLO to see what got fused.
 | Phase | What you do | Concepts from this primer |
 |---|---|---|
 | 1. Baseline on the 3080 | Run stock openpi π0.5, time it, profile it | §1.5, §2.5, §3.1, §3.5 |
-| 2. Pallas toy lab | Tiled vector op → tiled matmul → W4A16 matmul | §2.1–2.2, §3.3, §3.4 |
+| 2. Pallas toy lab | Tiled vector op → tiled matmul (W4A16 matmul deferred) | §2.1–2.2, §3.3, §3.5 |
 | 3. TPU optimization | Quantize the suffix, cut prefix waste, remove overhead, verify every change | All of Part 2, §3.2–3.5 |
 
 ---

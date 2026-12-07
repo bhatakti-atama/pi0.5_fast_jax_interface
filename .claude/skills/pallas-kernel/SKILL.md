@@ -8,6 +8,18 @@ description: Use when writing, testing, benchmarking or tuning a Pallas kernel i
 Inference-only and single-device: batch size 1, no gradients, no sharding. Ignore any
 guidance about gradient parity, `shard_map` or multi-device tuning in the vendored references.
 
+## Where each check runs (decided 2026-12-07)
+
+| Check | Where | How |
+|---|---|---|
+| Correctness (simulated) | desktop, **CPU only** | interpret-mode tests; `cd lab && uv run pytest` defaults to `JAX_PLATFORMS=cpu` |
+| Compiles for TPU (block-shape rules, Mosaic front end) | desktop, **CPU only** | `common.tpu_lower.lower_for_tpu(fn, *specs)`; `uv run python -m tools.precheck_tpu` for every sweep config |
+| Real compile (incl. VMEM limits), correctness on chip, all timing | **Colab TPU** | `lab/colab/run_lab_tpu.sh` |
+| RTX 3080 | not used (faulty VRAM) | opt in only with `LAB_USE_GPU=1` |
+
+Every new TPU kernel gets a test in `tests/test_tpu_lowering.py` at its real shapes, and new sweep axes go
+through `tools/precheck_tpu.py`, so Colab sessions measure instead of debug.
+
 ## Backends: know which one you're on
 
 | Device | Lowering | What carries over | What doesn't |
@@ -17,7 +29,16 @@ guidance about gradient parity, `shard_map` or multi-device tuning in the vendor
 | CPU | `interpret=True` | correctness of TPU-style kernels, including `pltpu` features | timing (meaningless) |
 
 Mosaic GPU needs Hopper or newer, so it isn't available on the 3080. Don't follow advice to "prefer
-Mosaic GPU". Keep TPU-only code in `*_tpu.py` and Triton-friendly code in `*_gpu.py` when a kernel
+Mosaic GPU". (JAX 0.12 warns that the Triton backend is deprecated; the lab filters that warning.)
+
+**Triton block limit (measured in Phase 2):** keep each Triton program at ≤ 32,768 elements
+(e.g. a (32, 1024) block or a 128×256 f32 accumulator). Bigger blocks spill registers, only get slower and
+compile very slowly (`lab/lab1_elementwise/kernel.py`, `MAX_TRITON_BLOCK_ELEMS`). Always wrap `pallas_call`
+in `jax.jit`: un-jitted, it recompiles on every call.
+
+**This RTX 3080 has faulty VRAM** (bits stuck at 0 at fixed addresses; confirmed by `memtest_vulkan`,
+2026-12-07). Random wrong values on it are not evidence of a kernel bug. Check correctness in interpret
+mode and on the TPU; treat 3080 results as timing-only, and always gate timings with an output check. Keep TPU-only code in `*_tpu.py` and Triton-friendly code in `*_gpu.py` when a kernel
 needs both. Test TPU kernels in interpret mode locally before spending Colab time.
 
 ## Every kernel follows the same loop
@@ -31,7 +52,10 @@ needs both. Test TPU kernels in interpret mode locally before spending Colab tim
    whether the kernel should be compute- or memory-bound on this device (primer §2.2, §2.4 spec table).
    Then benchmark with the `benchmark` skill's rules and report achieved GB/s or TFLOP/s as % of peak,
    next to the XLA version.
-5. **Block-size sweep**, one axis at a time. Record failures as failures, not as slow timings.
+5. **Block-size sweep**, one axis at a time. Record failures as failures, not as slow timings, and check
+   each config's output before timing it (`common.kbench.sweep(check=...)`): a fast wrong config is not a result.
+   Expect opposite trends per device: on the 3080 small blocks (1K–8K elements) won; on the TPU, big blocks
+   win (one core walks the grid at ~0.22 µs per step) until VMEM runs out.
 6. **Study notes** (see the `study-notes` skill): explain the grid, the tile choice and the roofline result.
 
 ## TPU specifics (Mosaic)

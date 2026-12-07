@@ -1,0 +1,519 @@
+{
+  "metadata": {
+    "device_kind": "TPU v5 lite",
+    "platform": "tpu",
+    "jax_version": "0.12.1",
+    "jaxlib_version": "0.12.1",
+    "openpi_commit": "unknown",
+    "project_commit": "8b2814af8ce460950f5eead1c8a6e7c54fcc246e",
+    "xla_flags": "",
+    "libtpu_init_args": " --xla_tpu_use_enhanced_launch_barrier=true",
+    "date_utc": "2026-12-07T02:38:59+00:00",
+    "config": "lab1-gelu",
+    "label": "sweep",
+    "shapes": {
+      "x": [
+        8192,
+        8192
+      ],
+      "scale": [
+        1,
+        8192
+      ],
+      "bias": [
+        1,
+        8192
+      ]
+    },
+    "dtypes": {
+      "x": "bfloat16",
+      "out": "bfloat16",
+      "compute": "float32"
+    },
+    "block_sizes": [
+      {
+        "br": 1,
+        "bc": 1024
+      },
+      {
+        "br": 2,
+        "bc": 1024
+      },
+      {
+        "br": 4,
+        "bc": 1024
+      },
+      {
+        "br": 8,
+        "bc": 1024
+      },
+      {
+        "br": 16,
+        "bc": 1024
+      },
+      {
+        "br": 32,
+        "bc": 1024
+      },
+      {
+        "br": 64,
+        "bc": 1024
+      },
+      {
+        "br": 128,
+        "bc": 1024
+      },
+      {
+        "br": 256,
+        "bc": 1024
+      },
+      {
+        "br": 512,
+        "bc": 1024
+      },
+      {
+        "br": 1024,
+        "bc": 1024
+      },
+      {
+        "br": 512,
+        "bc": 32
+      },
+      {
+        "br": 512,
+        "bc": 64
+      },
+      {
+        "br": 512,
+        "bc": 128
+      },
+      {
+        "br": 512,
+        "bc": 256
+      },
+      {
+        "br": 512,
+        "bc": 512
+      },
+      {
+        "br": 512,
+        "bc": 2048
+      },
+      {
+        "br": 512,
+        "bc": 4096
+      },
+      {
+        "br": 512,
+        "bc": 8192
+      }
+    ],
+    "reps": 1,
+    "iters": 100
+  },
+  "results": {
+    "xla": {
+      "timing": {
+        "p50": 0.658905000022969,
+        "p90": 0.6695940000099654,
+        "p99": 0.6928889899688785,
+        "max": 0.7086289999733708,
+        "mean": 0.6606667299968194,
+        "n": 100,
+        "first_call_ms": 291.26476499993714,
+        "reps": 1
+      },
+      "achieved": {
+        "gb_per_s": 407.39629535463,
+        "tflop_per_s": 1.0184907383865751,
+        "intensity": 2.5,
+        "ideal_ms": 0.3277600195360195,
+        "measured_over_ideal": 2.01032755903457,
+        "pct_peak_bw": 49.74313740593773,
+        "pct_peak_flops": 0.5170003748155203
+      }
+    },
+    "sweep": [
+      {
+        "config": {
+          "br": 1,
+          "bc": 1024
+        },
+        "status": "skipped",
+        "error": "TPU bf16 blocks need >= 16 rows and >= 128 columns"
+      },
+      {
+        "config": {
+          "br": 2,
+          "bc": 1024
+        },
+        "status": "skipped",
+        "error": "TPU bf16 blocks need >= 16 rows and >= 128 columns"
+      },
+      {
+        "config": {
+          "br": 4,
+          "bc": 1024
+        },
+        "status": "skipped",
+        "error": "TPU bf16 blocks need >= 16 rows and >= 128 columns"
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 1024
+        },
+        "status": "skipped",
+        "error": "TPU bf16 blocks need >= 16 rows and >= 128 columns"
+      },
+      {
+        "config": {
+          "br": 16,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 1.5453550000756877,
+          "p90": 1.589980000039759,
+          "p99": 1.6462662999822442,
+          "max": 1.652830000011818,
+          "mean": 1.5545693000080973,
+          "n": 100,
+          "first_call_ms": 55.33841700002995,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 173.7047189719208,
+          "tflop_per_s": 0.434261797429802,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 4.714897815369026,
+          "pct_peak_bw": 21.209367395838928,
+          "pct_peak_flops": 0.220437460624265
+        }
+      },
+      {
+        "config": {
+          "br": 32,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 1.1741600000050312,
+          "p90": 1.2138820000814121,
+          "p99": 1.2584993999985272,
+          "max": 1.2663599999314101,
+          "mean": 1.1803284599977815,
+          "n": 100,
+          "first_call_ms": 5.2646499999582375,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 228.61914560098265,
+          "tflop_per_s": 0.5715478640024565,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 3.582377135768982,
+          "pct_peak_bw": 27.914425592305573,
+          "pct_peak_flops": 0.29012581929058706
+        }
+      },
+      {
+        "config": {
+          "br": 64,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.9007340000835029,
+          "p90": 0.9346150999249403,
+          "p99": 0.988361600020653,
+          "max": 0.9955490000947975,
+          "mean": 0.9083202100032395,
+          "n": 100,
+          "first_call_ms": 5.0080959999831975,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 298.01856705210923,
+          "tflop_per_s": 0.7450464176302732,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 2.7481509226128047,
+          "pct_peak_bw": 36.388103425165966,
+          "pct_peak_flops": 0.3781961510813569
+        }
+      },
+      {
+        "config": {
+          "br": 128,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.7346695000478576,
+          "p90": 0.766360000000077,
+          "p99": 0.7857503999900931,
+          "max": 0.8423189999575698,
+          "mean": 0.7397281799978828,
+          "n": 100,
+          "first_call_ms": 4.761875999975018,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 365.38260535181286,
+          "tflop_per_s": 0.9134565133795322,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 2.241486014944298,
+          "pct_peak_bw": 44.61326072671708,
+          "pct_peak_flops": 0.46368350932971175
+        }
+      },
+      {
+        "config": {
+          "br": 256,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.657063999994989,
+          "p90": 0.6776868999963881,
+          "p99": 0.7778952000205666,
+          "max": 0.8190989999548037,
+          "mean": 0.6628106800008027,
+          "n": 100,
+          "first_call_ms": 4.820276000032209,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 408.5377619258507,
+          "tflop_per_s": 1.0213444048146267,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 2.0047106444682776,
+          "pct_peak_bw": 49.88251061365698,
+          "pct_peak_flops": 0.5184489364541253
+        }
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.6455100000266611,
+          "p90": 0.6795298999577426,
+          "p99": 0.7088302000022396,
+          "max": 0.7236999999804539,
+          "mean": 0.6517524300011246,
+          "n": 100,
+          "first_call_ms": 4.848556000069948,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 415.85018975525236,
+          "tflop_per_s": 1.039625474388131,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 1.9694592432001066,
+          "pct_peak_bw": 50.77535894447526,
+          "pct_peak_flops": 0.5277286672020969
+        }
+      },
+      {
+        "config": {
+          "br": 1024,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.6514094999943154,
+          "p90": 0.6852221000258396,
+          "p99": 0.7238958999801071,
+          "max": 0.7305189999442518,
+          "mean": 0.6570281300037095,
+          "n": 100,
+          "first_call_ms": 4.63310600002842,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 412.08403623579716,
+          "tflop_per_s": 1.0302100905894929,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 1.9874586928462399,
+          "pct_peak_bw": 50.31551113990198,
+          "pct_peak_flops": 0.5229492845631944
+        }
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 32
+        },
+        "status": "skipped",
+        "error": "TPU bf16 blocks need >= 16 rows and >= 128 columns"
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 64
+        },
+        "status": "skipped",
+        "error": "TPU bf16 blocks need >= 16 rows and >= 128 columns"
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 128
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.9548439999775837,
+          "p90": 0.9819589999779055,
+          "p99": 1.0056797899562757,
+          "max": 1.0739690000036717,
+          "mean": 0.9601219099988612,
+          "n": 100,
+          "first_call_ms": 5.032885999980863,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 281.13016996106364,
+          "tflop_per_s": 0.7028254249026592,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 2.913241222432409,
+          "pct_peak_bw": 34.32602807827395,
+          "pct_peak_flops": 0.356764175077492
+        }
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 256
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.7871794999800841,
+          "p90": 0.8223620000762821,
+          "p99": 0.8730358999696367,
+          "max": 0.9458900000254289,
+          "mean": 0.7909821400016881,
+          "n": 100,
+          "first_call_ms": 4.837336000036885,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 341.0092056599435,
+          "tflop_per_s": 0.8525230141498588,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 2.4016946944731803,
+          "pct_peak_bw": 41.63726564834475,
+          "pct_peak_flops": 0.432752799060842
+        }
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 512
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.6810444999700849,
+          "p90": 0.7421739000051276,
+          "p99": 0.86535329008143,
+          "max": 0.9013190000359828,
+          "mean": 0.6936815900098736,
+          "n": 100,
+          "first_call_ms": 4.844477000006009,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 394.1525935703043,
+          "tflop_per_s": 0.9853814839257609,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 2.0778754557501506,
+          "pct_peak_bw": 48.12607980101396,
+          "pct_peak_flops": 0.5001936466628227
+        }
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 2048
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.6577249999963897,
+          "p90": 0.683263999940209,
+          "p99": 0.7591778000005437,
+          "max": 0.8213300000079471,
+          "mean": 0.6631293800001004,
+          "n": 100,
+          "first_call_ms": 4.576886999984708,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 408.1271899372435,
+          "tflop_per_s": 1.0203179748431088,
+          "intensity": 2.5,
+          "ideal_ms": 0.3277600195360195,
+          "measured_over_ideal": 2.006727363903236,
+          "pct_peak_bw": 49.83237972371716,
+          "pct_peak_flops": 0.5179279060117303
+        }
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 4096
+        },
+        "status": "failed",
+        "error": "JaxRuntimeError: RESOURCE_EXHAUSTED: E1001: CompileTimeScopedVmemOom:"
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 8192
+        },
+        "status": "failed",
+        "error": "JaxRuntimeError: RESOURCE_EXHAUSTED: E1001: CompileTimeScopedVmemOom:"
+      }
+    ],
+    "best": {
+      "config": {
+        "br": 512,
+        "bc": 1024
+      },
+      "status": "ok",
+      "timing": {
+        "p50": 0.6455100000266611,
+        "p90": 0.6795298999577426,
+        "p99": 0.7088302000022396,
+        "max": 0.7236999999804539,
+        "mean": 0.6517524300011246,
+        "n": 100,
+        "first_call_ms": 4.848556000069948,
+        "reps": 1
+      },
+      "achieved": {
+        "gb_per_s": 415.85018975525236,
+        "tflop_per_s": 1.039625474388131,
+        "intensity": 2.5,
+        "ideal_ms": 0.3277600195360195,
+        "measured_over_ideal": 1.9694592432001066,
+        "pct_peak_bw": 50.77535894447526,
+        "pct_peak_flops": 0.5277286672020969
+      }
+    },
+    "cost": {
+      "flops": 671088640,
+      "bytes": 268435456
+    }
+  }
+}

@@ -7,3 +7,4 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 pi05-engine.tar.gz
+results/phase2/traces/

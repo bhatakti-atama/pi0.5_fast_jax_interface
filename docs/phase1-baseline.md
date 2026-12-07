@@ -155,6 +155,12 @@ Reading it:
 
 ## Noise floor
 
+> **Update (2026-12-07, Phase 2):** the RTX 3080 used here has faulty VRAM (bits stuck at 0 at fixed
+> addresses; found by a pattern test, confirmed by `memtest_vulkan`; see
+> [lab/lab1_elementwise/NOTES.md](../lab/lab1_elementwise/NOTES.md)). The same-GPU run-to-run numbers
+> below, and the GPU side of the GPU-vs-TPU comparison, may be partly caused by it. Re-measure on a
+> healthy device before Phase 3 fixes its parity tolerance. TPU numbers are unaffected.
+
 | Comparison | worst max_abs | worst rel_l2 | Source |
 |---|---|---|---|
 | Same 3080, same process, repeated | 0 (bit-identical) | 0 | `test_model_space_shape_and_determinism` |

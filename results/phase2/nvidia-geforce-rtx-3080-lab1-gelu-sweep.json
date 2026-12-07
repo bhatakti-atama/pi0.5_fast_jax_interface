@@ -1,0 +1,555 @@
+{
+  "metadata": {
+    "device_kind": "NVIDIA GeForce RTX 3080",
+    "platform": "gpu",
+    "jax_version": "0.12.1",
+    "jaxlib_version": "0.12.1",
+    "openpi_commit": "215abfb217dbac7d5f1273282331b9b1866c0479",
+    "project_commit": "91491ac3840f8bd40b11b98e3b0ec9fef0ccb144",
+    "xla_flags": "",
+    "libtpu_init_args": "",
+    "date_utc": "2026-12-06T12:59:29+00:00",
+    "config": "lab1-gelu",
+    "label": "sweep",
+    "shapes": {
+      "x": [
+        8192,
+        8192
+      ],
+      "scale": [
+        1,
+        8192
+      ],
+      "bias": [
+        1,
+        8192
+      ]
+    },
+    "dtypes": {
+      "x": "bfloat16",
+      "out": "bfloat16",
+      "compute": "float32"
+    },
+    "block_sizes": [
+      {
+        "br": 1,
+        "bc": 1024
+      },
+      {
+        "br": 2,
+        "bc": 1024
+      },
+      {
+        "br": 4,
+        "bc": 1024
+      },
+      {
+        "br": 8,
+        "bc": 1024
+      },
+      {
+        "br": 16,
+        "bc": 1024
+      },
+      {
+        "br": 32,
+        "bc": 1024
+      },
+      {
+        "br": 64,
+        "bc": 1024
+      },
+      {
+        "br": 128,
+        "bc": 1024
+      },
+      {
+        "br": 256,
+        "bc": 1024
+      },
+      {
+        "br": 512,
+        "bc": 1024
+      },
+      {
+        "br": 1024,
+        "bc": 1024
+      },
+      {
+        "br": 8,
+        "bc": 32
+      },
+      {
+        "br": 8,
+        "bc": 64
+      },
+      {
+        "br": 8,
+        "bc": 128
+      },
+      {
+        "br": 8,
+        "bc": 256
+      },
+      {
+        "br": 8,
+        "bc": 512
+      },
+      {
+        "br": 8,
+        "bc": 2048
+      },
+      {
+        "br": 8,
+        "bc": 4096
+      },
+      {
+        "br": 8,
+        "bc": 8192
+      }
+    ],
+    "reps": 1,
+    "iters": 100
+  },
+  "results": {
+    "xla": {
+      "timing": {
+        "p50": 0.48955349939205917,
+        "p90": 0.6319901005554129,
+        "p99": 0.7137091996628442,
+        "max": 0.7177879997470882,
+        "mean": 0.5195773300329165,
+        "n": 100,
+        "first_call_ms": 33.658174999800394,
+        "reps": 1
+      },
+      "achieved": {
+        "gb_per_s": 548.3271109967561,
+        "tflop_per_s": 1.3708177774918904,
+        "intensity": 2.5,
+        "ideal_ms": 0.35320454736842105,
+        "measured_over_ideal": 1.386033965416122,
+        "pct_peak_bw": 72.14830407852054,
+        "pct_peak_flops": 2.3234199618506617
+      }
+    },
+    "sweep": [
+      {
+        "config": {
+          "br": 1,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.4738179995911196,
+          "p90": 0.5051609996371553,
+          "p99": 0.5306490904695239,
+          "max": 0.5415480009105522,
+          "mean": 0.4761058600524848,
+          "n": 100,
+          "first_call_ms": 9.173324000585126,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 566.5370590219154,
+          "tflop_per_s": 1.4163426475547887,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.341483293806206,
+          "pct_peak_bw": 74.54434987130466,
+          "pct_peak_flops": 2.400580758567438
+        }
+      },
+      {
+        "config": {
+          "br": 2,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.4740585000035935,
+          "p90": 0.5038699997385265,
+          "p99": 0.531620201400074,
+          "max": 0.5922279997321311,
+          "mean": 0.47821835009017377,
+          "n": 100,
+          "first_call_ms": 9.150054000201635,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 566.2496421812185,
+          "tflop_per_s": 1.4156241054530463,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.3421642035347636,
+          "pct_peak_bw": 74.50653186594981,
+          "pct_peak_flops": 2.3993628905983835
+        }
+      },
+      {
+        "config": {
+          "br": 4,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.48458399942319375,
+          "p90": 0.6118709003203548,
+          "p99": 0.6640074995812029,
+          "max": 0.667918000544887,
+          "mean": 0.5069361799905892,
+          "n": 100,
+          "first_call_ms": 9.294462999605457,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 553.9503085523295,
+          "tflop_per_s": 1.3848757713808235,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.3719642145992341,
+          "pct_peak_bw": 72.88819849372756,
+          "pct_peak_flops": 2.347247070136989
+        }
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.4659135001929826,
+          "p90": 0.4813260004084441,
+          "p99": 0.521591300275759,
+          "max": 0.5407280004874337,
+          "mean": 0.46945590005634585,
+          "n": 100,
+          "first_call_ms": 9.295464000388165,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 576.1486968907604,
+          "tflop_per_s": 1.4403717422269011,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.3191039120654269,
+          "pct_peak_bw": 75.80903906457375,
+          "pct_peak_flops": 2.441308037672714
+        }
+      },
+      {
+        "config": {
+          "br": 16,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.5820840005981154,
+          "p90": 0.7703290000790731,
+          "p99": 0.8846564891064194,
+          "max": 0.9577670007274719,
+          "mean": 0.6339838200256054,
+          "n": 100,
+          "first_call_ms": 9.325613998953486,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 461.16274579643397,
+          "tflop_per_s": 1.152906864491085,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.6480082290417242,
+          "pct_peak_bw": 60.67930865742552,
+          "pct_peak_flops": 1.9540794313408218
+        }
+      },
+      {
+        "config": {
+          "br": 32,
+          "bc": 1024
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.8798675007710699,
+          "p90": 1.198831000510836,
+          "p99": 2.894303680841407,
+          "max": 3.5775699998339405,
+          "mean": 0.9624857900416828,
+          "n": 100,
+          "first_call_ms": 8.760915998209384,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 305.0862269202547,
+          "tflop_per_s": 0.7627155673006367,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 2.491099017061342,
+          "pct_peak_bw": 40.142924594770356,
+          "pct_peak_flops": 1.292738249662096
+        }
+      },
+      {
+        "config": {
+          "br": 64,
+          "bc": 1024
+        },
+        "status": "failed",
+        "error": "ValueError: block (64, 1024) has 65536 elements; Triton blocks above 32768 produced wrong results and out-of-bounds writes on the RTX 3080 (see MAX_TRITON_BLOCK_ELEMS)"
+      },
+      {
+        "config": {
+          "br": 128,
+          "bc": 1024
+        },
+        "status": "failed",
+        "error": "ValueError: block (128, 1024) has 131072 elements; Triton blocks above 32768 produced wrong results and out-of-bounds writes on the RTX 3080 (see MAX_TRITON_BLOCK_ELEMS)"
+      },
+      {
+        "config": {
+          "br": 256,
+          "bc": 1024
+        },
+        "status": "failed",
+        "error": "ValueError: block (256, 1024) has 262144 elements; Triton blocks above 32768 produced wrong results and out-of-bounds writes on the RTX 3080 (see MAX_TRITON_BLOCK_ELEMS)"
+      },
+      {
+        "config": {
+          "br": 512,
+          "bc": 1024
+        },
+        "status": "failed",
+        "error": "ValueError: block (512, 1024) has 524288 elements; Triton blocks above 32768 produced wrong results and out-of-bounds writes on the RTX 3080 (see MAX_TRITON_BLOCK_ELEMS)"
+      },
+      {
+        "config": {
+          "br": 1024,
+          "bc": 1024
+        },
+        "status": "failed",
+        "error": "ValueError: block (1024, 1024) has 1048576 elements; Triton blocks above 32768 produced wrong results and out-of-bounds writes on the RTX 3080 (see MAX_TRITON_BLOCK_ELEMS)"
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 32
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.7470279997505713,
+          "p90": 0.9088020002309354,
+          "p99": 1.0398488892496973,
+          "max": 1.0933970006590243,
+          "mean": 0.7765357098833192,
+          "n": 100,
+          "first_call_ms": 8.554795998861664,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 359.3378776828033,
+          "tflop_per_s": 0.8983446942070081,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 2.1150010817141616,
+          "pct_peak_bw": 47.281299695105695,
+          "pct_peak_flops": 1.5226181257745903
+        }
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 64
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.5251730008239974,
+          "p90": 0.6939009988855108,
+          "p99": 0.9262317007960519,
+          "max": 0.9296669995819684,
+          "mean": 0.5602611300673743,
+          "n": 100,
+          "first_call_ms": 8.206296999560436,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 511.13719779734345,
+          "tflop_per_s": 1.2778429944933587,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.486880632587664,
+          "pct_peak_bw": 67.25489444701887,
+          "pct_peak_flops": 2.165835583887049
+        }
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 128
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.4792440004166565,
+          "p90": 0.5141680001543136,
+          "p99": 0.5328027996256424,
+          "max": 0.5361490002542268,
+          "mean": 0.48325093992389156,
+          "n": 100,
+          "first_call_ms": 8.345746000486542,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 560.1227261407993,
+          "tflop_per_s": 1.4003068153519982,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.3568454992646684,
+          "pct_peak_bw": 73.70035870273675,
+          "pct_peak_flops": 2.3734013819525392
+        }
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 256
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.45614900045620743,
+          "p90": 0.4724939994048327,
+          "p99": 0.5036121985904175,
+          "max": 0.5149179996806197,
+          "mean": 0.45982160985658993,
+          "n": 100,
+          "first_call_ms": 8.512485999744968,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 588.4819559651127,
+          "tflop_per_s": 1.4712048899127814,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.2914584589999827,
+          "pct_peak_bw": 77.43183631119904,
+          "pct_peak_flops": 2.4935676100216635
+        }
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 512
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.4998635004085372,
+          "p90": 0.8226970989198891,
+          "p99": 1.0267952002323,
+          "max": 1.0276070006511873,
+          "mean": 0.5793095700391859,
+          "n": 100,
+          "first_call_ms": 8.169066999471397,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 537.0175173434515,
+          "tflop_per_s": 1.3425437933586286,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.415223852956624,
+          "pct_peak_bw": 70.66019965045415,
+          "pct_peak_flops": 2.2754979548451333
+        }
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 2048
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.5974229998173541,
+          "p90": 0.7809510001607124,
+          "p99": 0.8616866908232628,
+          "max": 0.941747000979376,
+          "mean": 0.6422707900128444,
+          "n": 100,
+          "first_call_ms": 8.591506000811933,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 449.3222659356383,
+          "tflop_per_s": 1.1233056648390958,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 1.6914363200261784,
+          "pct_peak_bw": 59.121350781005034,
+          "pct_peak_flops": 1.903907906506942
+        }
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 4096
+        },
+        "status": "ok",
+        "timing": {
+          "p50": 0.7296680005310918,
+          "p90": 1.0044299997389317,
+          "p99": 1.1025487996448646,
+          "max": 1.113616999646183,
+          "mean": 0.7841270100107067,
+          "n": 100,
+          "first_call_ms": 8.313145999636617,
+          "reps": 1
+        },
+        "achieved": {
+          "gb_per_s": 367.8871155163967,
+          "tflop_per_s": 0.9197177887909919,
+          "intensity": 2.5,
+          "ideal_ms": 0.35320454736842105,
+          "measured_over_ideal": 2.0658510938422,
+          "pct_peak_bw": 48.4061994100522,
+          "pct_peak_flops": 1.5588437098152406
+        }
+      },
+      {
+        "config": {
+          "br": 8,
+          "bc": 8192
+        },
+        "status": "failed",
+        "error": "ValueError: block (8, 8192) has 65536 elements; Triton blocks above 32768 produced wrong results and out-of-bounds writes on the RTX 3080 (see MAX_TRITON_BLOCK_ELEMS)"
+      }
+    ],
+    "best": {
+      "config": {
+        "br": 8,
+        "bc": 256
+      },
+      "status": "ok",
+      "timing": {
+        "p50": 0.45614900045620743,
+        "p90": 0.4724939994048327,
+        "p99": 0.5036121985904175,
+        "max": 0.5149179996806197,
+        "mean": 0.45982160985658993,
+        "n": 100,
+        "first_call_ms": 8.512485999744968,
+        "reps": 1
+      },
+      "achieved": {
+        "gb_per_s": 588.4819559651127,
+        "tflop_per_s": 1.4712048899127814,
+        "intensity": 2.5,
+        "ideal_ms": 0.35320454736842105,
+        "measured_over_ideal": 1.2914584589999827,
+        "pct_peak_bw": 77.43183631119904,
+        "pct_peak_flops": 2.4935676100216635
+      }
+    },
+    "cost": {
+      "flops": 671088640,
+      "bytes": 268435456
+    }
+  }
+}

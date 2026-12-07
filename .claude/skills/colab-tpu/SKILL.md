@@ -27,7 +27,10 @@ re-run after a disconnect, and to produce results in the same format as local ru
     "XLA Modules" events (`reference/trace_summary.py`).
   - Tarballs from `reference/colab/pack.sh` carry the commit in `reference/COMMIT`, so results record it.
 - TPU-only Pallas features (VMEM scratch, `pltpu`, `dimension_semantics`) should already pass in
-  `interpret=True` locally before the Colab run (see the `pallas-kernel` skill).
+  `interpret=True` locally before the Colab run (see the `pallas-kernel` skill), and every config to be
+  run should already lower for TPU locally (`cd lab && uv run python -m tools.precheck_tpu`, CPU only).
+  Only VMEM limits and timing are left for Colab.
+- Interpret mode on Colab needs the CPU visible: `JAX_PLATFORMS=tpu,cpu` (tpu first stays the default).
 
 ## How to write the runbook
 

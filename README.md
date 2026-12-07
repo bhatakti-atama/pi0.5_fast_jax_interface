@@ -11,8 +11,8 @@ action chunk back as fast and as consistently as possible.
 | Phase | What | State |
 |---|---|---|
 | 1. Baseline | Measure, profile and record stock openpi π0.5 on an RTX 3080 and a TPU v5e | **done** (2026-12-05) |
-| 2. Pallas lab | Practice kernels: elementwise → tiled matmul → W8A16/W4A16 quantized matmul | next |
-| 3. Engine | Our own π0.5 inference engine; target ≤ 30 ms p50 on a v5e-1 | not started |
+| 2. Pallas lab | Practice kernels: tiled elementwise and tiled matmul (quantized matmul deferred) | **done** (2026-12-07) |
+| 3. Engine | Our own π0.5 inference engine; target ≤ 30 ms p50 on a v5e-1 | next |
 
 Phase 1 results (`pi05_libero`, device time, typical (p50) / worst 1 in 100 (p99)):
 
@@ -24,15 +24,29 @@ Phase 1 results (`pi05_libero`, device time, typical (p50) / worst 1 in 100 (p99
 
 Details, profiles and the gaps Phase 3 should attack: [docs/phase1-baseline.md](docs/phase1-baseline.md).
 
+Phase 2 results (our Pallas kernels vs. XLA, best block per device):
+
+| | RTX 3080 | TPU v5e |
+|---|---|---|
+| Lab 1: elementwise, memory-bound | 77% of peak bandwidth (XLA 72%) | 51% (XLA 50%); mostly a ~0.19 ms fixed per-call cost |
+| Lab 2: prefix matmul, compute-bound | 91% of XLA's speed | 88% of XLA's speed |
+| Lab 2: suffix matmul, memory-bound | 99% of XLA's speed | 112% of XLA's speed |
+
+The TPU streams extra bytes at an estimated ~700 GB/s (85% of peak), while openpi's denoising step reaches
+~390 GB/s, so the suffix very likely has room to gain without quantization. (The 3080 used here turned out
+to have faulty VRAM; its timings passed output checks, but correctness rests on the TPU.) Details: [docs/phase2-lab.md](docs/phase2-lab.md).
+
 ## Docs
 
 | Doc | What it's for |
 |---|---|
 | [docs/primer.md](docs/primer.md) | Start here: the model, the hardware, the tools, a glossary |
 | [docs/phase1-baseline.md](docs/phase1-baseline.md) | Phase 1 results: latency, traces, noise floor, the 3 largest gaps |
+| [docs/phase2-lab.md](docs/phase2-lab.md) | Phase 2 results: Pallas kernels on the 3080 and v5e, and what they mean for Phase 3 |
 | [Design spec](docs/superpowers/specs/2026-12-04-pi05-tpu-inference-engine-design.md) | Goals, bottlenecks (B1–B8), phases, Phase 3 roadmap (E0–E8) |
 | [Phase 1 plan](docs/superpowers/plans/2026-12-04-phase1-baseline.md) | The task-by-task plan, plus as-built notes |
-| [docs/colab-tpu-runbook.md](docs/colab-tpu-runbook.md) | Copy-paste Colab cells to rerun Phase 1 on a TPU |
+| [Phase 2 plan](docs/superpowers/plans/2026-12-06-phase2-pallas-lab.md) | The task-by-task plan, plus as-built notes |
+| [docs/colab-tpu-runbook.md](docs/colab-tpu-runbook.md) | Copy-paste Colab cells to rerun Phase 1 or Phase 2 on a TPU |
 
 ## Setup (Phase 1: stock openpi)
 
@@ -46,7 +60,21 @@ cd third_party/openpi && GIT_LFS_SKIP_SMUDGE=1 uv sync && GIT_LFS_SKIP_SMUDGE=1 
 uv run --project third_party/openpi pytest reference/tests/test_env.py -v
 ```
 
-Run every script from the project root: results are written to `results/` relative to the current folder.
+## Setup (Phase 2: Pallas lab)
+
+The lab has its own environment on current JAX (0.12.1), separate from openpi's.
+
+```bash
+uv sync --project lab --extra cuda12
+cd lab && uv run pytest -v               # CPU only by default: interpret-mode tests + TPU compile checks
+uv run python -m tools.precheck_tpu      # compiles every TPU sweep config for a TPU, before a Colab run
+```
+
+**Where things run:** correctness and compile checks run locally on the CPU (no GPU, no TPU needed:
+JAX can compile TPU kernels for a TPU without one). Real-TPU correctness and all timing run on Colab.
+The project's RTX 3080 has faulty VRAM, so the lab never touches it unless you set `LAB_USE_GPU=1`.
+
+Run every Phase 1 script from the project root: results are written to `results/` relative to the current folder.
 
 ## Troubleshooting
 
@@ -54,7 +82,8 @@ Run every script from the project root: results are written to `results/` relati
   already downloads anonymously; use it rather than calling openpi's download directly.
 - **Out of memory loading a checkpoint on a 10 GB GPU:** the checkpoints are float32. Load through
   `openpi_runner.load_policy`, which casts to bf16 on the CPU first.
-- **Results from two runs on the same GPU differ slightly:** expected. See the noise floor in
-  `docs/phase1-baseline.md`.
+- **Results from two runs on the same GPU differ slightly:** see the noise floor in
+  `docs/phase1-baseline.md`. On this project's RTX 3080 part of it is likely faulty VRAM (confirmed by
+  `memtest_vulkan`, 2026-12-07): treat that card's results as timing-only.
 - **Colab problems** (download refused, `labmaze` build failure, `busy 0.0 ms` in the trace summary): see
   "If something fails" in the [runbook](docs/colab-tpu-runbook.md).

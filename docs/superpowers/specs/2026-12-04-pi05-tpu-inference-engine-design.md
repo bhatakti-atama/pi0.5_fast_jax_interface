@@ -1,7 +1,7 @@
 # π0.5 TPU inference engine — design
 
 Date: 2026-12-04
-Status: approved. Phase 1 complete (2026-12-05, results in [docs/phase1-baseline.md](../../phase1-baseline.md)); Phase 2 next.
+Status: approved. Phase 1 complete (2026-12-05, results in [docs/phase1-baseline.md](../../phase1-baseline.md)); Phase 2 complete for Labs 1–2 (2026-12-07, results in [docs/phase2-lab.md](../../phase2-lab.md); Lab 3 deferred); Phase 3 next.
 Background reading: [docs/primer.md](../../primer.md) (terms used here are defined there)
 
 ## 1. Intent
@@ -238,6 +238,8 @@ reuse those frames (see §8b). Other differences from the plan are listed in the
 
 ### Phase 2 — Pallas toy lab
 
+**Status:** Labs 1 and 2 done on the RTX 3080 and a TPU v5e (DoD met; [docs/phase2-lab.md](../../phase2-lab.md)). Lab 3 deferred by the user (§8). As-built differences: [Phase 2 plan](../plans/2026-12-06-phase2-pallas-lab.md#as-built-notes).
+
 Goal: learn grids, `BlockSpec`, on-chip tiling and honest kernel benchmarking
 on problems small enough to understand fully. Lab environment: its own `uv`
 env with current JAX (`jax[cuda12]` locally, `jax[tpu]` on Colab).
@@ -268,7 +270,7 @@ accumulator (on TPU: a VMEM scratch buffer with
   intensity math from primer §2.2 (one shape compute-bound, the other
   memory-bound).
 
-**Lab 3 — weight-only quantized matmul.** Int8 first (W8A16), then int4 packed
+**Lab 3 — weight-only quantized matmul (deferred, see §8).** Int8 first (W8A16), then int4 packed
 two per byte (W4A16), with per-group scales (group size 128). Dequantize inside
 the kernel, multiply in bf16. Activation rows M ∈ {10, 15, 50}, weight shapes
 from the action expert (`1024×4096`, `4096×1024`, `1024×2048`, `2048×1024`).
@@ -343,6 +345,13 @@ E2/E3 for the prefix, E4/E5 for the suffix.
   short "what to look at / what you should understand" note per task, and the
   Pallas lab kernels should be heavily commented for study.
 
+- **Lab 3 (quantized matmul) deferred** (2026-12-06): the memory bottleneck is attacked first,
+  without changing numerics. E4/E5 and Lab 3 return as their own plan later.
+
+- **Where checks run** (2026-12-07, after the RTX 3080's VRAM was found faulty): correctness and
+  compile checks run locally on the CPU only (interpret mode + cross-lowering for TPU); real-TPU
+  correctness and all timing run on Colab; the 3080 isn't used until it's repaired.
+
 ## 8b. Calls made by the builder (user can override)
 
 - Separate engine package (approach 2), with openpi isolated in its own
@@ -356,6 +365,9 @@ E2/E3 for the prefix, E4/E5 for the suffix.
   run-to-run: 0.0049 / 0.0033). `pi05_droid` on LIBERO frames is far more
   sensitive (3080 run-to-run worst max_abs 0.259), so tight parity checks use
   `pi05_libero`, and `pi05_droid` gets a tolerance near its run-to-run floor.
+  **Caveat (2026-12-07):** that 3080 has faulty VRAM (confirmed by `memtest_vulkan`), so the 3080-side
+  numbers may be inflated. Re-measure on a healthy device (TPU run-to-run, or another GPU) before Phase 3
+  relies on them.
 - Task-level gate = LIBERO success within 2 percentage points.
 - Latency target of 30 ms p50 on a v5e-1 (reviewed after Phase 1 and kept; see §7 Phase 3).
 - Specs, plans and results are versioned in git (done in Phase 1; GitHub remote,
