@@ -99,13 +99,26 @@ def test_suffix_embedding_and_first_velocity(libero, fid):
 
 @pytest.mark.checkpoint
 @pytest.mark.parametrize("fid", ["f00", "f01"])
-def test_sample_actions_matches_openpi(libero, fid):
+def test_one_step_matches_openpi(libero, fid):
+    """num_steps=1 must take exactly one Euler step. Compared as the implied velocity
+    (actions - noise = dt * v): the raw 1-step actions are noise minus velocity, a small
+    difference of large numbers, which inflates relative error without meaning anything."""
     cfg, params = libero
     mi, acts = _data(fid)
     fx = np.load(need(FIXTURES_ROOT / "pi05_libero" / "cpu" / f"{fid}.npz"))
     inp, noise = inputs_from_numpy(mi), jnp.asarray(fx["noise"])[None]
-    one = jax.jit(lambda p, i, x: sample_actions(p, cfg, i, x, num_steps=1))(params, inp, noise)
-    _check(f"{fid} actions_1step", one[0], acts["actions_1step"])
+    one = np.asarray(jax.jit(lambda p, i, x: sample_actions(p, cfg, i, x, num_steps=1))(params, inp, noise)[0])
+    _check(f"{fid} 1-step velocity", one - fx["noise"], acts["actions_1step"] - fx["noise"])
+
+
+@pytest.mark.checkpoint
+@pytest.mark.parametrize("fid", ["f00", "f01"])
+def test_sample_actions_matches_openpi(libero, fid):
+    """The gate (spec §7.3): 10-step actions vs openpi's on the same device, within the noise floor."""
+    cfg, params = libero
+    mi, _ = _data(fid)
+    fx = np.load(need(FIXTURES_ROOT / "pi05_libero" / "cpu" / f"{fid}.npz"))
+    inp, noise = inputs_from_numpy(mi), jnp.asarray(fx["noise"])[None]
     ten = jax.jit(lambda p, i, x: sample_actions(p, cfg, i, x, num_steps=10))(params, inp, noise)
     r = compare_actions(np.asarray(ten[0]), fx["model_actions"])
     floor = _floor()
