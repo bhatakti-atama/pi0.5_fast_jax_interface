@@ -41,3 +41,12 @@ def test_sweep_records_a_failing_variant_and_continues(tmp_path):
     assert r["variants"]["e0"]["passed"] is True  # exact match passes a zero floor
     assert "num_steps_10" in r["variants"]["siglip_batched"]  # timed even though parity may fail
     assert sweep.all_passed(r) == r["variants"]["siglip_batched"]["passed"]
+
+
+def test_sweep_first_call_is_a_compile(tmp_path):
+    # Parity must not run first: it would compile the 10-step program, and the "first call"
+    # would then time a cached program instead of the compile.
+    path = sweep.run(tiny_engine(), _fixtures(), floor={"max_abs": 1.0, "rel_l2": 1.0},
+                     variants=["e2"], iters=3, label="t", results_root=tmp_path)
+    v = json.loads(path.read_text())["results"]["variants"]["e2"]
+    assert v["first_call_ms"]["num_steps_10"] > 10 * v["num_steps_10"]["p50"]

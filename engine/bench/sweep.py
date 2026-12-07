@@ -35,11 +35,13 @@ DEFAULT_VARIANTS = ["e0", "skip_absent", "siglip_batched", "e2", "e0"]
 
 
 def _one(engine: Pi05Engine, fixtures: list[Fixture], tolerance: dict, iters: int) -> dict:
+    # Timing first: parity runs the 10-step program, so after it the "first call" would time an
+    # already-compiled program instead of the compile.
+    s10, first10 = device_view(engine, fixtures[0], num_steps=10, iters=iters)
+    s1, first1 = device_view(engine, fixtures[0], num_steps=1, iters=iters)
     ours = {f.id: engine.model_actions(engine.preprocessor.inputs(f.obs), f.noise) for f in fixtures}
     cmp = compare_sets(ours, {f.id: f.model_actions for f in fixtures})
     passed = cmp["worst_max_abs"] <= tolerance["max_abs"] and cmp["worst_rel_l2"] <= tolerance["rel_l2"]
-    s10, first10 = device_view(engine, fixtures[0], num_steps=10, iters=iters)
-    s1, first1 = device_view(engine, fixtures[0], num_steps=1, iters=iters)
     return {
         "passed": bool(passed),
         "worst_max_abs": cmp["worst_max_abs"],

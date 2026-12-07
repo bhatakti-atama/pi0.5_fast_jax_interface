@@ -14,6 +14,9 @@ CONFIGS=("$@")
 PY="$PWD/engine/.venv/bin/python"   # called directly, never `uv run` (which would sync the CPU lockfile)
 CACHE=/root/.cache/pi05_engine/jax_cache   # local disk: fast, and wiped with the VM (cold on a fresh one)
 export JAX_PLATFORMS=tpu
+# Start with an empty cache, so each config's first E2 benchmark really is cold, even when this
+# script is re-run on a VM that survived a browser disconnect (each config runs cold before warm).
+rm -rf "$CACHE"
 
 save() {
   mkdir -p "$DRIVE_RESULTS/phase3"
