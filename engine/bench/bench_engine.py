@@ -27,14 +27,15 @@ from models.pi05.engine import Pi05Engine
 
 _WARMUP = 6  # 1 compile call + 5 warmup calls (benchlib.time_calls convention)
 
-# Spec §4.2 ideal times for pi05_libero (prefix compute-bound, 10 suffix steps memory-bound), in ms.
-_IDEAL = {"TPU v5 lite": (23.0, 8.0), "TPU v6 lite": (5.0, 4.0)}
+# Spec §4.2 ideal times (prefix compute-bound, 10 suffix steps memory-bound), in ms. They were
+# estimated for pi05_libero only; other configs report None rather than a borrowed number.
+_IDEAL = {("TPU v5 lite", "pi05_libero"): (23.0, 8.0), ("TPU v6 lite", "pi05_libero"): (5.0, 4.0)}
 
 
-def ideal_for(device_kind: str, total_p50_ms: float) -> dict:
-    if device_kind not in _IDEAL:
+def ideal_for(device_kind: str, config: str, total_p50_ms: float) -> dict:
+    if (device_kind, config) not in _IDEAL:
         return {"prefix_ms": None, "suffix_total_ms": None, "total_ms": None, "measured_over_ideal": None}
-    prefix, suffix = _IDEAL[device_kind]
+    prefix, suffix = _IDEAL[(device_kind, config)]
     total = prefix + suffix
     return {"prefix_ms": prefix, "suffix_total_ms": suffix, "total_ms": total, "measured_over_ideal": total_p50_ms / total}
 
@@ -78,7 +79,7 @@ def run(engine: Pi05Engine, fixtures: list[Fixture], *, iters: int, label: str, 
         },
         "end_to_end": summarize_ms(e2e_samples),
         "peak_memory_bytes": _peak_memory_bytes(),
-        "ideal": ideal_for(device_kind, s10["p50"]),
+        "ideal": ideal_for(device_kind, engine.cfg.name, s10["p50"]),
         "load_ms": load_ms,
     }
     path = write_result(

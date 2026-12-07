@@ -5,6 +5,9 @@
 set -euo pipefail
 
 JAX_VERSION=0.12.1   # same as engine/pyproject.toml
+# Same versions as engine/uv.lock (local runs), so the TPU run reads checkpoints with the same orbax.
+# Update with: (cd engine && uv export --no-hashes --no-dev | grep -E "^(numpy|orbax|sentencepiece|pillow|gcsfs|pytest)==")
+DEPS="numpy==2.5.5 orbax-checkpoint==0.12.13 sentencepiece==0.2.3 pillow==13.0.0 gcsfs==2026.10.1 pytest==9.2.0"
 VENV=engine/.venv
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -24,8 +27,9 @@ echo "== 3/3 JAX $JAX_VERSION (TPU build) + engine dependencies"
 # Installed directly instead of `uv sync`, because the lockfile pins the CPU build of jax.
 if ! "$VENV/bin/python" -c "import jax, sys; sys.exit(jax.__version__ != '$JAX_VERSION')" 2>/dev/null \
    || ! uv pip list --python "$VENV/bin/python" 2>/dev/null | grep -q '^libtpu' \
-   || ! "$VENV/bin/python" -c "import orbax.checkpoint, sentencepiece, PIL, gcsfs" 2>/dev/null; then
-  uv pip install --python "$VENV/bin/python" "jax[tpu]==$JAX_VERSION" numpy orbax-checkpoint sentencepiece pillow gcsfs pytest
+   || ! "$VENV/bin/python" -c "import orbax.checkpoint as o, sys; sys.exit(o.__version__ != '0.12.13')" 2>/dev/null; then
+  # shellcheck disable=SC2086  # DEPS is a space-separated list on purpose
+  uv pip install --python "$VENV/bin/python" "jax[tpu]==$JAX_VERSION" $DEPS
 fi
 
 JAX_PLATFORMS=tpu "$VENV/bin/python" -c "import jax; print('JAX', jax.__version__, 'devices:', jax.devices())"

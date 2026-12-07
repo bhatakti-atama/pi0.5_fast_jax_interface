@@ -84,7 +84,9 @@ from `~/.cache/openpi` (downloading them on first use).
 ```bash
 uv sync --project engine
 cd engine && uv run pytest -m "not checkpoint" -v   # fast: tiny random-weight model, CPU only
-uv run pytest -v                                    # also the real-checkpoint parity tests (minutes, ~10 GB RAM)
+# also the real-checkpoint parity tests (minutes, ~10 GB RAM). The memory cap makes an out-of-memory
+# kill hit only this command, never your editor:
+systemd-run --user --scope -p MemoryMax=14G -p MemorySwapMax=4G uv run pytest -v
 ```
 
 ## Troubleshooting

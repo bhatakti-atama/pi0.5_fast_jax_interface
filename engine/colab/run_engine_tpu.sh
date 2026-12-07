@@ -44,7 +44,8 @@ for config in "${CONFIGS[@]}"; do
   save
 
   echo "== $config: benchmark"
-  (cd engine && "$PY" -m bench.bench_engine --config "$config" --fixtures "../$fx" --label e0)
+  (cd engine && "$PY" -m bench.bench_engine --config "$config" --fixtures "../$fx" --label e0) \
+    || echo "   BENCHMARK FAILED for $config: continuing with the next config. Send Claude the output."
   save
 done
 echo "done"

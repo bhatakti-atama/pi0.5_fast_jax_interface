@@ -74,3 +74,13 @@ def test_droid_scalar_gripper():
     a = pre.inputs({**obs, "observation/gripper_position": g[:1]})
     b = pre.inputs({**obs, "observation/gripper_position": g[0]})
     assert np.array_equal(a.state, b.state) and np.array_equal(a.tokens, b.tokens)
+
+
+def test_bytes_prompt_equals_str_prompt(setup):
+    # openpi's DroidInputs decodes bytes prompts (e.g. replayed RLDS data); so must we.
+    _, pre, fixtures = setup
+    obs = fixtures[0].obs
+    a = pre.inputs({**obs, "prompt": "pick up the cup"})
+    b = pre.inputs({**obs, "prompt": b"pick up the cup"})
+    c = pre.inputs({**obs, "prompt": np.array(b"pick up the cup")})
+    assert np.array_equal(a.tokens, b.tokens) and np.array_equal(a.tokens, c.tokens)

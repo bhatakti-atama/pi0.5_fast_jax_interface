@@ -25,5 +25,10 @@ def test_bench_writes_expected_keys(tmp_path):
 
 
 def test_ideal_for_v5e():
-    ideal = bench_engine.ideal_for("TPU v5 lite", total_p50_ms=62.0)
+    ideal = bench_engine.ideal_for("TPU v5 lite", "pi05_libero", total_p50_ms=62.0)
     assert ideal == {"prefix_ms": 23.0, "suffix_total_ms": 8.0, "total_ms": 31.0, "measured_over_ideal": 2.0}
+
+
+def test_ideal_is_none_for_configs_without_an_estimate():
+    # Spec §4.2's ideal times are for pi05_libero; droid's 15-token suffix has no estimate yet.
+    assert bench_engine.ideal_for("TPU v5 lite", "pi05_droid", total_p50_ms=62.0)["total_ms"] is None

@@ -112,7 +112,10 @@ class Preprocessor:
             base = _parse_image(obs["observation/image"])
             wrist = _parse_image(obs["observation/wrist_image"])
         prompt = obs["prompt"]
-        prompt = prompt if isinstance(prompt, str) else str(np.asarray(prompt).item())
+        if not isinstance(prompt, (str, bytes)):
+            prompt = np.asarray(prompt).item()  # 0-d numpy string (as stored in fixtures)
+        if isinstance(prompt, bytes):
+            prompt = prompt.decode("utf-8")  # e.g. replayed RLDS data; openpi's DroidInputs does the same
         return state, [base, wrist, np.zeros_like(base)], prompt
 
     def inputs(self, raw_obs: dict) -> ModelInputs:

@@ -12,6 +12,7 @@ files). See reference/openpi_runner.py.
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 CACHE = Path(os.environ.get("OPENPI_DATA_HOME", Path.home() / ".cache" / "openpi"))
@@ -22,6 +23,12 @@ def _download(gs_path: str, local: Path) -> Path:
 
     fs = gcsfs.GCSFileSystem(token="anon")
     tmp = local.with_name(local.name + ".partial")
+    # A leftover .partial is an interrupted earlier download: discard it. Otherwise fsspec would
+    # copy *into* it (tmp/<name>/...), and the half-written files would be renamed into the cache.
+    if tmp.is_dir():
+        shutil.rmtree(tmp)
+    elif tmp.exists():
+        tmp.unlink()
     print(f"downloading {gs_path} -> {local} (first use only)")
     fs.get(gs_path, str(tmp), recursive=fs.isdir(gs_path))
     tmp.rename(local)  # rename last, so an interrupted download never looks complete
