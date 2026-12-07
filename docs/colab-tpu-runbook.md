@@ -1,8 +1,8 @@
 # Colab TPU runbook
 
 Three parts: [Phase 1](#phase-1--stock-openpi-baseline) (stock openpi baseline),
-[Phase 2](#phase-2--pallas-lab) (the Pallas lab kernels) and [Phase 3 / E0](#phase-3--e0-parity-engine)
-(our engine). All use the same tarball and Drive folder.
+[Phase 2](#phase-2--pallas-lab) (the Pallas lab kernels), [Phase 3 / E0](#phase-3--e0-parity-engine)
+(our engine) and [Phase 3 / E0 trace](#phase-3--e0-trace-before-e1) (a profile of E0 before E1). All use the same tarball and Drive folder.
 
 # Phase 1 — stock openpi baseline
 
@@ -271,3 +271,47 @@ finish E0 (Task 10: results write-up).
 - `ERROR: openpi's TPU fixtures ... are neither in ...`: upload them as described under "Before you start".
 - Out of memory during the benchmark: send Claude the error. The engine holds ~6.2 GB of bf16 weights on a
   16 GB v5e, like openpi did.
+
+# Phase 3 / E0 trace (before E1)
+
+One question before building E1: does JAX 0.12.1 still spend ~22% of device time slicing the stacked
+layer weights (`dynamic-slice`, B8), as openpi did on JAX 0.5.3 (11.6 ms per inference)? This run
+records profiler traces of E0 on `pi05_libero`, for `num_steps=10` and `num_steps=1`, and summarizes
+them. It doesn't check parity or run the benchmark. Plan for about 15–20 minutes, most of it downloading
+the checkpoint.
+
+## Before you start (on your desktop)
+
+```bash
+cd ~/projects/pi0.5_fast_jax_interface
+(cd engine && uv run pytest -q -m "not checkpoint")   # CPU only
+bash reference/colab/pack.sh
+```
+Upload `pi05-engine.tar.gz` to `MyDrive/pi05_engine/`, replacing the old one. The TPU fixtures from
+Phase 1 are already in `MyDrive/pi05_engine/results/fixtures/pi05_libero/tpu/`.
+
+## Cells
+
+New notebook, **Runtime → Change runtime type → v5e-1 TPU**. Use a v5e: the comparison is with Phase 1's v5e trace.
+
+**Cells 1 and 2:** the same as [Phase 3 / E0](#phase-3--e0-parity-engine) (Drive + code, then the engine environment).
+
+**Cell 3: trace (10–15 min)**
+```python
+!bash engine/colab/trace_engine_tpu.sh /content/drive/MyDrive/pi05_engine/results
+```
+Expected: a download line the first time, then a `10 steps: wall ... busy ... idle ...` line (wall should
+be about 43 ms), a list of the top kernel families, then
+`dynamic-slice: X ms/inference (Y%); prefix ~... ms, per step ~... ms (openpi on JAX 0.5.3: 11.63 ms, 22.5%)`,
+`wrote ../results/phase3/tpu-v5-lite-pi05_libero-e0-trace-summary.json`, and `done`.
+
+## Disconnected?
+
+Re-run cells 1, 2 and 3. Cell 3 downloads the checkpoint again after a runtime reset.
+
+## Bringing results home
+
+Download `MyDrive/pi05_engine/results/phase3/tpu-v5-lite-pi05_libero-e0-trace-summary.json` into the
+project's `results/phase3/`. The raw traces (`results/phase3/traces/`) are optional and not committed; get
+them if you want to look at the timeline in https://ui.perfetto.dev. Then send Claude the
+`dynamic-slice:` line, or just say the file is in place.

@@ -8,3 +8,4 @@ __pycache__/
 *.egg-info/
 pi05-engine.tar.gz
 results/phase2/traces/
+results/phase3/traces/
