@@ -23,6 +23,7 @@ import jax
 import models.pi05  # noqa: F401  (puts reference/ on sys.path)
 from benchlib import collect_metadata, result_path, stage_split, summarize_ms, time_calls, write_result
 from fixtures import Fixture, load_fixtures
+from models.pi05.compile_cache import enable_compile_cache
 from models.pi05.engine import Pi05Engine
 from models.pi05.options import VARIANTS, get_options, name_of
 
@@ -56,7 +57,7 @@ def _peak_memory_bytes() -> int | None:
 
 
 def run(engine: Pi05Engine, fixtures: list[Fixture], *, iters: int, label: str, results_root: Path,
-        load_ms: float | None = None) -> Path:
+        load_ms: float | None = None, compile_cache_dir: str | None = None) -> Path:
     s10, first10 = device_view(engine, fixtures[0], num_steps=10, iters=iters)
     s1, first1 = device_view(engine, fixtures[0], num_steps=1, iters=iters)
 
@@ -82,6 +83,7 @@ def run(engine: Pi05Engine, fixtures: list[Fixture], *, iters: int, label: str, 
         "peak_memory_bytes": _peak_memory_bytes(),
         "ideal": ideal_for(device_kind, engine.cfg.name, s10["p50"]),
         "load_ms": load_ms,
+        "compile_cache_dir": compile_cache_dir,  # set: first_call_ms may be a cache load, not a compile
     }
     path = write_result(
         result_path("phase3", device_kind, engine.cfg.name, label, root=results_root),
@@ -103,14 +105,17 @@ def main(argv: list[str] | None = None, results_root: Path = Path("../results"))
     p.add_argument("--iters", type=int, default=200)
     p.add_argument("--label", default="e2")
     p.add_argument("--variant", choices=list(VARIANTS), default="e2", help="engine options (models/pi05/options.py)")
+    p.add_argument("--compile-cache", type=Path, default=None, help="persistent compilation cache directory (opt-in)")
     args = p.parse_args(argv)
+    cache_dir = None if args.compile_cache is None else str(enable_compile_cache(args.compile_cache))
 
     fixtures, _ = load_fixtures(args.fixtures)
     start = time.perf_counter()
     engine = Pi05Engine.load(args.config, options=get_options(args.variant))
     jax.block_until_ready(engine.params)
     load_ms = (time.perf_counter() - start) * 1000.0
-    return run(engine, fixtures, iters=args.iters, label=args.label, results_root=results_root, load_ms=load_ms)
+    return run(engine, fixtures, iters=args.iters, label=args.label, results_root=results_root, load_ms=load_ms,
+               compile_cache_dir=cache_dir)
 
 
 if __name__ == "__main__":
