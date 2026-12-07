@@ -308,7 +308,7 @@ Every step follows the same verification rules:
 | Step | What | Fixes | Type | Expected effect |
 |---|---|---|---|---|
 | E0 ✅ | **Parity engine:** checkpoint loader (orbax → engine param tree), lean π0.5 forward in plain JAX, same math as openpi. Benchmark harness in `engine/bench`. | — | lossless | ≈ baseline latency; this is the foundation |
-| E1 | **Overhead pass:** remove the per-layer weight slicing (B8), fixed-trip 10-step loop (try unrolled), inputs pre-placed on device, donate buffers, persistent compilation cache, review the trace for gaps | B5, B7, B8 | lossless | up to ~11.6 ms on v5e if B8's slicing disappears entirely; the v5e trace has no idle gaps inside the program, and ~1.1 ms outside it |
+| E1 | **Overhead pass:** remove the per-layer weight slicing (B8), fixed-trip 10-step loop (try unrolled), inputs pre-placed on device, donate buffers, persistent compilation cache, review the trace for gaps | B5, B7, B8 | lossless | ~~up to ~11.6 ms~~ **at most ~1.3 ms on device** (E0 trace, 2026-12-07: JAX 0.12.1 already removed B8's slicing, 11.6 → 1.25 ms, and the program has no idle gaps); ~1.1 ms of host time outside it |
 | E2 | **Skip blank cameras:** active-camera count is a static config value; blank slots skip SigLIP and drop out of the prefix | B1 | lossless (masked tokens never got attention) | ~25% fewer prefix FLOPs |
 | E3 | **Prompt length buckets** (e.g. 48/96/200), each compiled ahead of time | B2 | lossless | prefix FLOPs scale with real prompt length |
 | E4 | **W8A16 action expert:** first try XLA-native int8 weights (check whether XLA fuses the dequantize step into the matmul); use the Lab 3 Pallas kernel if it doesn't | B3 | lossy (small) | suffix ~−40% |

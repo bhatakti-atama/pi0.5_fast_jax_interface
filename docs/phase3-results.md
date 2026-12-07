@@ -95,6 +95,41 @@ Consequences for E1:
    (E2), shorten the prompt padding (E3), and read fewer weight bytes per step (E4/E5). The steps are the
    furthest from ideal (1.79×), so the suffix still has the most room relative to its size.
 
+### E0 trace: is the weight slicing (B8) still there? (2026-12-07)
+
+Consequence 2 above asked for this before E1 starts. [engine/bench/trace_engine.py](../engine/bench/trace_engine.py)
+recorded 5 steady-state inferences of E0 on `pi05_libero`, once with `num_steps=10` and once with
+`num_steps=1` (same TPU v5e-1, JAX 0.12.1, commit `c77dfec`). Raw file:
+`results/phase3/tpu-v5-lite-pi05_libero-e0-trace-summary.json`.
+
+| | openpi, JAX 0.5.3 (Phase 1) | E0, JAX 0.12.1 |
+|---|---|---|
+| Traced inference (device) | 51.6 ms | 42.6 ms |
+| All `dynamic-slice` kernels | **11.63 ms (22.5%)** | **1.25 ms (2.9%)**: prefix ~1.20 ms, ~0.004 ms per step |
+| `dynamic-slice_bitcast_fusion` (the weight slices) | 11.63 ms, 558 kernels | 0.04 ms, 360 kernels |
+| Device idle inside one call | 0.002 ms | 0.001 ms |
+| `while` op itself | (not listed) | 0.05 ms |
+
+**Answer: the newer compiler already removed B8.** XLA 0.12.1 reads each layer's slice of the stacked weights
+directly inside the kernel that uses it, instead of copying it out first. The generic `fusion` time rose only
+~1.5 ms while the slicing fell ~10.4 ms, which accounts for most of E0's 9.5 ms gain over openpi. The ~1.1 ms
+still listed (`constant_dynamic-slice_fusion`, 243 kernels) is all in the prefix.
+
+Other things the trace shows:
+
+- **No gaps to close.** The device is busy for the whole call, and the denoising `while` loop costs 0.05 ms.
+  A fixed-trip or unrolled loop (B5) has almost nothing to gain on the device.
+- **`bitcast_add_fusion` (6.77 ms, 21 kernels, ~0.32 ms each) is entirely in the prefix** (the 1-step trace has
+  the same 6.78 ms) and is unchanged from openpi. Its size fits a large prefix matmul fused with a residual add
+  (e.g. Gemma's MLP down-projection over ~970 tokens is ~65 GFLOP, ~0.33 ms at the v5e's peak), i.e. real
+  compute rather than waste. That's an estimate: the raw trace or the compiled HLO would confirm it.
+- **The denoising steps are generic `fusion` kernels:** (33.09 − 21.02) / 9 = 1.34 ms per step, against a
+  memory-bound ideal of ~0.78 ms. The steps' remaining gap is weight-read bandwidth (~55% of peak, as Phase 2
+  suspected), not slicing or loop overhead.
+
+**For E1:** the spec's "up to ~11.6 ms" estimate for E1 no longer holds. Per-layer weights and the fixed-trip
+loop can gain at most ~1.3 ms between them. E1's scope is being revised before any work starts.
+
 ### Lessons from E0
 
 **From the TPU run**
