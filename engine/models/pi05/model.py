@@ -14,6 +14,7 @@ import numpy as np
 
 from models.pi05 import gemma, siglip
 from models.pi05.config import Pi05Config
+from models.pi05.options import E0, EngineOptions
 
 
 class Inputs(NamedTuple):
@@ -31,33 +32,47 @@ def inputs_from_numpy(mi) -> Inputs:
     return Inputs(*(jnp.asarray(np.asarray(a))[None] for a in (mi.images, mi.image_masks, mi.tokens, mi.token_mask, mi.state)))
 
 
-def embed_prefix(params: dict, cfg: Pi05Config, inp: Inputs):
+def embed_prefix(params: dict, cfg: Pi05Config, inp: Inputs, opts: EngineOptions = E0):
     """Image tokens for each camera slot, then the prompt's token embeddings.
 
     Returns (tokens bf16 [B, S, 2048], input_mask bool [B, S], ar_mask bool [S]).
-    A blank slot's 256 tokens are still computed and kept, just masked out: that's
-    openpi's behavior and bottleneck B1, left for E2.
+
+    With `opts.skip_absent_slots` (E2, bottleneck B1), slots outside `cfg.present_slots`
+    are left out entirely. That's lossless because, in E0, such a slot is a zero image with
+    mask False: its tokens are invalid as attention keys (softmax weight exactly 0), they add
+    0 to the position count (`cumsum(input_mask)`), and the suffix never reads them. Removing
+    them changes matmul shapes, not the math. The choice is a static Python tuple, so the
+    compiled program contains no work for the absent slot at all.
+
+    A present slot whose mask is False for one request (a camera dropout) is still encoded
+    and masked, exactly as in E0.
     """
-    tokens, masks = [], []
-    # One SigLIP call per slot, like openpi (E0 fidelity; batching the 3 is a later step).
-    for slot in range(cfg.num_slots):
-        img_tokens = siglip.encode_image(params["siglip"], cfg.siglip, inp.images[:, slot])
-        tokens.append(img_tokens)
-        masks.append(jnp.repeat(inp.image_masks[:, slot : slot + 1], img_tokens.shape[1], axis=1))
+    slots = tuple(cfg.present_slots) if opts.skip_absent_slots else tuple(range(cfg.num_slots))
+    p = cfg.siglip.num_patches
+    if opts.siglip_batched:
+        # One SigLIP call for all slots: [B, L, H, W, 3] → [B*L, H, W, 3] → [B*L, 256, D]
+        # → [B, L*256, D]. The reshape keeps slot-major order, the same order as concatenating
+        # per-slot outputs. SigLIP's weights are read once instead of once per slot.
+        imgs = inp.images[:, slots]
+        b, n_slots = imgs.shape[:2]
+        flat = siglip.encode_image(params["siglip"], cfg.siglip, imgs.reshape(b * n_slots, *imgs.shape[2:]))
+        image_tokens = [flat.reshape(b, n_slots * p, flat.shape[-1])]
+    else:
+        # One SigLIP call per slot, like openpi (E0 fidelity).
+        image_tokens = [siglip.encode_image(params["siglip"], cfg.siglip, inp.images[:, s]) for s in slots]
+    image_mask = jnp.repeat(inp.image_masks[:, slots], p, axis=1)  # each slot's mask over its 256 tokens
     # Text: look up each token's embedding row, scaled by sqrt(width) (Gemma's convention).
     emb = params["embed"][inp.tokens]
     emb = emb * jnp.sqrt(cfg.llm.width).astype(emb.dtype)
-    tokens.append(emb.astype(jnp.bfloat16))
-    masks.append(inp.token_mask)
-    tokens = jnp.concatenate(tokens, axis=1)
-    input_mask = jnp.concatenate(masks, axis=1)
+    tokens = jnp.concatenate([*image_tokens, emb.astype(jnp.bfloat16)], axis=1)
+    input_mask = jnp.concatenate([image_mask, inp.token_mask], axis=1)
     ar_mask = jnp.zeros((tokens.shape[1],), jnp.bool_)  # full attention among images and text
     return tokens, input_mask, ar_mask
 
 
-def compute_prefix(params: dict, cfg: Pi05Config, inp: Inputs):
+def compute_prefix(params: dict, cfg: Pi05Config, inp: Inputs, opts: EngineOptions = E0):
     """The prefix pass: returns (kv_cache, prefix_mask). Runs once per inference."""
-    tokens, input_mask, ar_mask = embed_prefix(params, cfg, inp)
+    tokens, input_mask, ar_mask = embed_prefix(params, cfg, inp, opts)
     mask = gemma.make_attn_mask(input_mask, ar_mask)
     # Positions count only real tokens: padding doesn't advance the position (RoPE input).
     positions = jnp.cumsum(input_mask, axis=1) - 1
@@ -112,12 +127,14 @@ def velocity(params: dict, cfg: Pi05Config, kv_cache, prefix_mask: jax.Array, x_
     return _linear(out[:, -cfg.action_horizon :], params["action_out"])  # bf16
 
 
-def sample_actions(params: dict, cfg: Pi05Config, inp: Inputs, noise: jax.Array, *, num_steps: int) -> jax.Array:
+def sample_actions(
+    params: dict, cfg: Pi05Config, inp: Inputs, noise: jax.Array, *, num_steps: int, opts: EngineOptions = E0
+) -> jax.Array:
     """Flow matching: start from noise at t = 1 and take `num_steps` Euler steps to t = 0 (primer §1.4).
 
     Returns the model's actions [B, H, 32] float32 (before un-normalizing; see preprocess.py).
     """
-    kv_cache, prefix_mask = compute_prefix(params, cfg, inp)
+    kv_cache, prefix_mask = compute_prefix(params, cfg, inp, opts)
     dt = -1.0 / num_steps
 
     def step(carry):
@@ -130,12 +147,12 @@ def sample_actions(params: dict, cfg: Pi05Config, inp: Inputs, noise: jax.Array,
         _, time = carry
         return time >= -dt / 2  # float condition, robust to rounding (openpi)
 
-    # E0 keeps openpi's while_loop with a data-dependent float condition (spec §4.3 B5;
-    # E1 replaces it with a fixed-trip loop the compiler can see through).
+    # openpi's while_loop with a data-dependent float condition (spec §4.3 B5). The E0 trace
+    # showed the loop itself costs 0.05 ms on the v5e, so it stays (E1's loop variants were dropped).
     x_0, _ = jax.lax.while_loop(cond, step, (noise.astype(jnp.float32), jnp.float32(1.0)))
     return x_0
 
 
-def make_sample_fn(cfg: Pi05Config, num_steps: int):
-    """Jitted (params, inputs, noise) → actions, with num_steps fixed at trace time."""
-    return jax.jit(lambda params, inp, noise: sample_actions(params, cfg, inp, noise, num_steps=num_steps))
+def make_sample_fn(cfg: Pi05Config, num_steps: int, opts: EngineOptions = E0):
+    """Jitted (params, inputs, noise) → actions, with num_steps and the options fixed at trace time."""
+    return jax.jit(lambda params, inp, noise: sample_actions(params, cfg, inp, noise, num_steps=num_steps, opts=opts))

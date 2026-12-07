@@ -8,7 +8,10 @@ listed in the spec §4.1. The engine never reads openpi's code at runtime; it re
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from models.pi05.options import EngineOptions
 
 
 @dataclass(frozen=True)
@@ -55,10 +58,28 @@ class Pi05Config:
     num_steps: int = 10
     vocab_size: int = 257_152
     num_slots: int = 3  # camera slots: base_0_rgb, left_wrist_0_rgb, right_wrist_0_rgb
+    # The slots this config ever fills, fixed per config (never guessed from the pixels).
+    # openpi's LiberoInputs / DroidInputs always send slot 2 as a zero image with mask False.
+    # A config that fills all 3 keeps the default, and E2's skip then removes nothing.
+    present_slots: tuple[int, ...] = (0, 1, 2)
+
+    def __post_init__(self):
+        s = self.present_slots
+        if not s or list(s) != sorted(set(s)) or not all(0 <= i < self.num_slots for i in s):
+            raise ValueError(
+                f"{self.name}: present_slots must be a non-empty, sorted, duplicate-free tuple of slot "
+                f"indices in range({self.num_slots}); got {s!r}"
+            )
 
     @property
     def prefix_len(self) -> int:
+        """E0's prefix: every slot, present or not, plus the padded prompt."""
         return self.num_slots * self.siglip.num_patches + self.max_token_len
+
+    def prefix_len_for(self, opts: EngineOptions) -> int:
+        if opts.skip_absent_slots:
+            return len(self.present_slots) * self.siglip.num_patches + self.max_token_len
+        return self.prefix_len
 
 
 _GEMMA_2B = GemmaConfig(width=2048, depth=18, mlp_dim=16_384, num_heads=8, num_kv_heads=1, head_dim=256)
@@ -69,10 +90,12 @@ _CONFIGS = {
     "pi05_libero": Pi05Config(
         name="pi05_libero", action_horizon=10, discrete_state_input=False, robot_action_dim=7,
         norm_asset_id="physical-intelligence/libero", llm=_GEMMA_2B, expert=_GEMMA_300M, siglip=_SO400M_14,
+        present_slots=(0, 1),
     ),
     "pi05_droid": Pi05Config(
         name="pi05_droid", action_horizon=15, discrete_state_input=True, robot_action_dim=8,
         norm_asset_id="droid", llm=_GEMMA_2B, expert=_GEMMA_300M, siglip=_SO400M_14,
+        present_slots=(0, 1),
     ),
     # Same structure, tiny sizes: lets unit tests run the whole model on random weights in seconds.
     "tiny": Pi05Config(
@@ -80,7 +103,7 @@ _CONFIGS = {
         llm=GemmaConfig(width=64, depth=2, mlp_dim=128, num_heads=8, num_kv_heads=1, head_dim=16),
         expert=GemmaConfig(width=32, depth=2, mlp_dim=64, num_heads=8, num_kv_heads=1, head_dim=16),
         siglip=SiglipConfig(image_size=28, patch=14, width=32, depth=2, mlp_dim=64, num_heads=2, out_dim=64),
-        max_token_len=12, vocab_size=300,
+        max_token_len=12, vocab_size=300, present_slots=(0, 1),
     ),
 }
 

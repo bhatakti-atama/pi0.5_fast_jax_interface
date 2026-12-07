@@ -131,7 +131,8 @@ class Preprocessor:
         model_images = np.stack([im.astype(np.float32) / 255.0 * 2.0 - 1.0 for im in images])
         return ModelInputs(
             images=model_images.astype(np.float32),
-            image_masks=np.array([True, True, False]),  # the third slot is blank for both configs
+            # Slots the config never fills are zero images with mask False (openpi's behavior).
+            image_masks=np.array([i in self.cfg.present_slots for i in range(self.cfg.num_slots)]),
             tokens=tokens,
             token_mask=token_mask,
             state=state,
