@@ -355,6 +355,11 @@ E2/E3 for the prefix, E4/E5 for the suffix.
   compile checks run locally on the CPU only (interpret mode + cross-lowering for TPU); real-TPU
   correctness and all timing run on Colab; the 3080 isn't used until it's repaired.
 
+- **No feature loss; memory-traffic optimizations first** (2026-12-07): every step keeps what the
+  engine can do. A real robot will stream 3 cameras. E2 stays in because it only skips slots the
+  config marks as absent: with 3 live cameras it skips nothing, and all 3 are processed. E1, E2, E3,
+  the memory bandwidth of the denoising step, and E8 are in scope. Quantization stays deferred (above).
+
 ## 8b. Calls made by the builder (user can override)
 
 - Separate engine package (approach 2), with openpi isolated in its own
