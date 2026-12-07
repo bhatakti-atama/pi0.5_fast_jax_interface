@@ -2,7 +2,8 @@
 
 Three parts: [Phase 1](#phase-1--stock-openpi-baseline) (stock openpi baseline),
 [Phase 2](#phase-2--pallas-lab) (the Pallas lab kernels), [Phase 3 / E0](#phase-3--e0-parity-engine)
-(our engine) and [Phase 3 / E0 trace](#phase-3--e0-trace-before-e1) (a profile of E0 before E1). All use the same tarball and Drive folder.
+(our engine), [Phase 3 / E0 trace](#phase-3--e0-trace-before-e1) (a profile of E0 before E1) and
+[Phase 3 / E2](#phase-3--e2-skip-config-absent-slots) (skip config-absent camera slots). All use the same tarball and Drive folder.
 
 # Phase 1 — stock openpi baseline
 
@@ -315,3 +316,68 @@ Download `MyDrive/pi05_engine/results/phase3/tpu-v5-lite-pi05_libero-e0-trace-su
 project's `results/phase3/`. The raw traces (`results/phase3/traces/`) are optional and not committed; get
 them if you want to look at the timeline in https://ui.perfetto.dev. Then send Claude the
 `dynamic-slice:` line, or just say the file is in place.
+
+# Phase 3 / E2 — skip config-absent slots
+
+Measures E2 against E0 in one session: a sweep runs E0, each change alone (`skip_absent`,
+`siglip_batched`), E2, then E0 again, with parity and timing for each. Then E2's own parity, its
+benchmark with a cold and then a warm compilation cache, and a trace. Both configs. Plan for about
+60–75 minutes: two checkpoint downloads, and each config's checkpoint is loaded 4 times (sweep,
+parity, two benchmarks).
+
+## Before you start (on your desktop)
+
+```bash
+cd ~/projects/pi0.5_fast_jax_interface
+(cd engine && uv run pytest -q -m "not checkpoint" && uv run python -m tools.precheck_tpu)   # CPU only
+bash reference/colab/pack.sh
+```
+The checks should end with `... passed` and eight `OK  pi05_... e0|e2 num_steps=...` lines. Upload
+`pi05-engine.tar.gz` to `MyDrive/pi05_engine/`, replacing the old one. The TPU fixtures from Phase 1 are
+already in `MyDrive/pi05_engine/results/fixtures/<config>/tpu/`.
+
+## Cells
+
+New notebook, **Runtime → Change runtime type → v5e-1 TPU** (E0 was measured on a v5e; another TPU type
+still works, but its numbers can't be compared with E0's).
+
+**Cells 1 and 2:** the same as [Phase 3 / E0](#phase-3--e0-parity-engine) (Drive + code, then the engine environment).
+
+**Cell 3: tests, sweep, parity, benchmarks, trace (60–75 min, keep nothing else running)**
+```python
+!bash engine/colab/run_e2_tpu.sh /content/drive/MyDrive/pi05_engine/results
+```
+Expected, in order:
+- `== TPU tests`: `2 passed`.
+- `== pi05_libero: variant sweep`: five lines, `e0`, `skip_absent`, `siglip_batched`, `e2`, `e0_repeat`,
+  each `parity PASS (...)  device p50/p99 ...`. Rough expectations: `e0` and `e0_repeat` ~43.2 ms;
+  `skip_absent` and `e2` around 35–37 ms; `siglip_batched` within ~1 ms of `e0`. Then
+  `E0 run-to-run spread: ...` (under ~0.1 ms) and a `wrote ...-e2-sweep.json` line. A `FAIL` means that
+  variant doesn't match openpi; the script carries on, but tell Claude.
+- `== pi05_libero: E2 parity`: `f00 done` … `f31 done`, then `PASS: ...`.
+- `== pi05_libero: E2 benchmark (compilation cache cold ...)`: the usual benchmark lines.
+- `== pi05_libero: E2 benchmark again (... cache warm)`: the same numbers within noise. Only the
+  first-call time in the result file should drop.
+- The same four steps for `pi05_droid`.
+- `== pi05_libero: trace E2`: `10 steps: wall ...` (about E2's p50), the top kernels, the `dynamic-slice:` line, then `done`.
+
+## Disconnected?
+
+Re-run cells 1 and 2, then cell 3 with only the configs whose `...-e2-warmcache.json` isn't in
+`MyDrive/pi05_engine/results/phase3/` yet, e.g.
+`!bash engine/colab/run_e2_tpu.sh /content/drive/MyDrive/pi05_engine/results pi05_droid`.
+The trace runs again at the end; that's fine. Checkpoints download again after a runtime reset.
+
+## Bringing results home
+
+Download the new files from `MyDrive/pi05_engine/results/phase3/` (`*-e2-sweep.json`, `*-parity-e2-tpu.json`,
+`*-e2.json`, `*-e2-warmcache.json`, `*-e2-trace-summary.json`, `tpu-tests-e2.log`) into the project's
+`results/phase3/`. Then ask Claude to finish E2 (Task 6: results write-up).
+
+## If something fails (Phase 3 / E2)
+
+- A sweep variant or the E2 parity says `FAIL`: send Claude the output. Don't re-run hoping it passes;
+  the TPU is deterministic run to run.
+- `ValueError: slot 2 (right_wrist_0_rgb) is marked present ...`: the inputs and the config disagree about
+  which cameras exist. Send Claude the output.
+- Anything from Phase 3 / E0's list above.
