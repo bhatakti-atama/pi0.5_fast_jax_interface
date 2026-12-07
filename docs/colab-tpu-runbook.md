@@ -1,7 +1,8 @@
 # Colab TPU runbook
 
-Two parts: [Phase 1](#phase-1--stock-openpi-baseline) (stock openpi baseline) and
-[Phase 2](#phase-2--pallas-lab) (the Pallas lab kernels). Both use the same tarball and Drive folder.
+Three parts: [Phase 1](#phase-1--stock-openpi-baseline) (stock openpi baseline),
+[Phase 2](#phase-2--pallas-lab) (the Pallas lab kernels) and [Phase 3 / E0](#phase-3--e0-parity-engine)
+(our engine). All use the same tarball and Drive folder.
 
 # Phase 1 — stock openpi baseline
 
@@ -197,3 +198,76 @@ without % of peak).
   the sweep is for). Only a problem if *every* config of a shape fails.
 - A line says `wrong:`: a block size returned incorrect numbers. It's excluded from the results. Tell Claude,
   since on TPU that points at a kernel bug, not hardware.
+
+# Phase 3 / E0 — parity engine
+
+Checks our engine against openpi on the TPU (parity), then benchmarks it with the Phase 1 protocol, for
+`pi05_libero` and `pi05_droid`. One script does all of it. Plan for about 30–45 minutes, most of it
+downloading the two checkpoints (~12 GB each) and compiling.
+
+## Before you start (on your desktop)
+
+```bash
+cd ~/projects/pi0.5_fast_jax_interface
+(cd engine && uv run pytest -q -m "not checkpoint" && uv run python -m tools.precheck_tpu)   # CPU only
+bash reference/colab/pack.sh
+```
+The checks should end with `... passed` and four `OK  pi05_... num_steps=...` lines. Upload
+`pi05-engine.tar.gz` to `MyDrive/pi05_engine/`, replacing the old one. Phase 1's TPU fixtures should
+already be in `MyDrive/pi05_engine/results/fixtures/<config>/tpu/`. If they aren't, upload your local
+`results/fixtures/pi05_libero/tpu` and `results/fixtures/pi05_droid/tpu` folders there.
+
+## Cells
+
+New notebook, **Runtime → Change runtime type → v5e-1 TPU** (a v6e works too; results record the device).
+
+**Cell 1: Drive + project code**
+```python
+from google.colab import drive
+drive.mount('/content/drive')
+!rm -rf /content/pi05 && mkdir -p /content/pi05 && tar -xzf /content/drive/MyDrive/pi05_engine/pi05-engine.tar.gz -C /content/pi05
+%cd /content/pi05
+!ls engine
+```
+Expected: `bench  colab  conftest.py  models  pyproject.toml  pytest.ini  tests  tools ...`
+
+**Cell 2: engine environment (2–5 min)**
+```python
+import os
+os.environ["PATH"] = "/root/.local/bin:" + os.environ["PATH"]
+!bash engine/colab/setup_engine_tpu.sh
+```
+Expected last line: `JAX 0.12.1 devices: [TpuDevice(id=0, ...)]`
+
+**Cell 3: tests, parity, benchmark (30–45 min, keep nothing else running)**
+```python
+!bash engine/colab/run_engine_tpu.sh /content/drive/MyDrive/pi05_engine/results
+```
+Expected, in order:
+- `== TPU tests`: `2 passed` (everything else is deselected).
+- `== pi05_libero: parity`: a download line the first time, `f00 done` … `f31 done`, then
+  `PASS: worst max_abs ... (floor ...)` and `wrote ../results/phase3/tpu-v5-lite-pi05_libero-parity-e0-tpu.json`.
+  `FAIL` means E0 doesn't match openpi on the TPU. The script carries on, but tell Claude.
+- `== pi05_libero: benchmark`: `device p50/p99 (10 steps): ...`, the prefix/per-step split, the end-to-end
+  line, then `wrote ../results/phase3/tpu-v5-lite-pi05_libero-e0.json`. For comparison, openpi measured
+  52.7 ms p50 here in Phase 1; E0 should land close to that.
+- The same two steps for `pi05_droid`, then `done`.
+
+## Disconnected?
+
+Re-run cells 1 and 2 (cell 2 skips finished steps), then cell 3 with only the configs still missing from
+`MyDrive/pi05_engine/results/phase3/`, e.g.
+`!bash engine/colab/run_engine_tpu.sh /content/drive/MyDrive/pi05_engine/results pi05_droid`.
+Checkpoints download again after a runtime reset.
+
+## Bringing results home
+
+Download `MyDrive/pi05_engine/results/phase3/` into the project's `results/phase3/`, then ask Claude to
+finish E0 (Task 10: results write-up).
+
+## If something fails (Phase 3)
+
+- `JAX 0.12.1 devices: [CpuDevice...]`: the TPU build didn't install. Re-run cell 2 and send Claude its output.
+- `ERROR: openpi's TPU fixtures ... are neither in ...`: upload them as described under "Before you start".
+- Out of memory during the benchmark: send Claude the error. The engine holds ~6.2 GB of bf16 weights on a
+  16 GB v5e, like openpi did.
