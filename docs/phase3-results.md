@@ -173,3 +173,129 @@ loop can gain at most ~1.3 ms between them. E1's scope is being revised before a
     real checkpoints as well as tiny random models.
 13. **A whole-branch review before the TPU run paid off.** It caught droid being scored against libero's
     roofline, and a failed benchmark that would have stopped the next config and cost a Colab session.
+
+## E2: skip config-absent camera slots (2026-12-08)
+
+E2 stops computing camera slots that the config marks absent. Both `pi05_libero` and `pi05_droid` only ever
+fill 2 of the 3 slots: openpi sends slot 3 (`right_wrist_0_rgb`) as a black image with its mask off. E2 also
+folds in two items from E1: the present slots go through SigLIP in one batch, and an opt-in persistent
+compilation cache. Code: [engine/models/pi05/options.py](../engine/models/pi05/options.py), `embed_prefix` in
+[model.py](../engine/models/pi05/model.py). Plan: [2026-12-07-phase3-e2-skip-absent-slots.md](superpowers/plans/2026-12-07-phase3-e2-skip-absent-slots.md).
+
+Nothing is removed. A config that fills all 3 slots skips nothing. A present camera that drops out for one
+request is still encoded and masked. Inputs that mark an absent slot present are refused with an error.
+
+Measured on a TPU v5e-1 (`TPU v5 lite`), JAX 0.12.1, project commit `adbf0dd`, the same `LIBTPU_INIT_ARGS`
+as E0. TPU tests: 2 of 2 passed.
+
+### Results
+
+| | `pi05_libero` | `pi05_droid` |
+|---|---|---|
+| Device p50 / p99 | **34.2 / 34.7 ms** (E0 43.2 / 43.4) | **34.2 / 34.5 ms** (E0 43.2 / 43.4) |
+| Change vs E0 | **−8.9 ms (−21%)** | **−9.0 ms (−21%)** |
+| Prefix / per step | 20.5 ms / 1.37 ms (E0 29.2 / 1.40) | 20.4 ms / 1.38 ms (E0 29.3 / 1.39) |
+| End-to-end p50 / p99 | 37.2 / 38.7 ms (E0 45.9 / 47.1) | 37.0 / 38.6 ms (E0 46.2 / 47.8) |
+| TPU parity, worst max_abs / rel_l2 | 0.0079 / 0.0047: 60% / 53% of floor, **pass** | 0.118 / 0.0142: 46% / 60% of floor, **pass** |
+| CPU parity, worst max_abs / rel_l2 | 0.0063 / 0.0054: 47% / 62%, pass | 0.133 / 0.0181: 52% / 77%, pass |
+| First call, cold / warm compilation cache | 3.3 s / 0.32 s | 3.3 s / 0.37 s |
+| Peak device memory | 6.73 GB (unchanged) | 6.73 GB (unchanged) |
+
+The 30 ms target (libero) is now 4.2 ms away. Against the fixed ~31 ms ideal from Phase 1, E2 is at 1.10×.
+That ideal was worked out for the full 968-token prefix, though. E2's prefix is 712 tokens, so its own
+ideal is lower, very roughly ~25 ms (estimate: prefix ideal scaled by 712/968, steps unchanged). By that
+measure E2 is about 1.37× its ideal.
+
+### Sweep: what each change bought
+
+All in one session, same TPU, E0 first and last. Device p50 at 10 steps. Parity is the share of the floor
+(max_abs / rel_l2).
+
+| Variant | libero p50 | libero parity | droid p50 | droid parity |
+|---|---|---|---|---|
+| `e0` | 43.14 ms | 56% / 48% | 43.16 ms | 53% / 63% |
+| `skip_absent` (skip only) | 35.29 ms (−7.85) | 53% / 56% | 35.33 ms (−7.83) | **109%** / 92%: **FAIL** |
+| `siglip_batched` (batch only) | 41.12 ms (−2.02) | 59% / 42% | 41.11 ms (−2.05) | 65% / 52% |
+| **`e2`** (both, shipped) | **34.31 ms (−8.83)** | 60% / 54% | **34.29 ms (−8.87)** | 46% / 60% |
+| `e0` again | 43.13 ms | same as first | 43.12 ms | same as first |
+| E0 run-to-run spread | 0.002 ms | | 0.041 ms | |
+
+- **Skipping the absent slot is most of the gain:** −7.8 ms, all of it in the prefix (29.2 → 21.5 ms).
+- **Batching SigLIP is worth −2.0 ms on its own, more than expected** (the plan guessed under 1 ms).
+  SigLIP's matmuls see 3× more rows per call, and its weights are read once instead of three times. With the
+  skip already in place, it adds −1.0 ms, since only 2 images are left to batch.
+- **The denoising steps barely moved** (1.39 → 1.38 ms). The KV cache they read is 26% shorter, but each step
+  is dominated by reading the action expert's weights, not the cache.
+- Every gain is hundreds of times the session's E0 spread, so all of them are real.
+
+### The `skip_absent` failure on droid
+
+`skip_absent` alone went over droid's max_abs floor (0.278 vs 0.254) on the TPU. Its rel_l2 stayed within
+(92%). The shipped `e2`, which also skips the slot, passes both comfortably (46% / 60%), and so does E2 on the
+CPU (52% / 77%).
+
+Why this is rounding noise, not a bug:
+
+- A wrong skip would show up in `e2` too, since `e2` runs the same skip code. Instead, `e2` is *closer* to
+  openpi than E0 is on droid.
+- droid amplifies small rounding differences: its 10-step loop and larger action values give it ~10× libero's
+  error, for openpi itself as well (lesson 10 above). The floor is the worst case of openpi's own CPU-vs-TPU
+  disagreement. A different matmul shape moves the bf16 rounding, and on one value of one fixture that
+  landed just past the line.
+- libero, the less sensitive config, passes every variant easily.
+
+What it means: the gate applies to what ships, and `e2` passes on both devices. `skip_absent` on its own
+isn't signed off for droid and stays only as a sweep variant. The tolerance wasn't touched.
+
+### Trace (libero, 10 steps)
+
+| | E0 | E2 |
+|---|---|---|
+| Traced inference | 42.6 ms | 33.8 ms |
+| Kernels per call | 6845 | 5530 |
+| `fusion` (generic) | 33.1 ms | 25.7 ms |
+| `bitcast_add_fusion` | 6.77 ms, 21 kernels | 5.33 ms, 18 kernels |
+| All `dynamic-slice` | 1.25 ms | 0.08 ms |
+| Device idle per call | 0.001 ms | 0.001 ms |
+
+- **`bitcast_add_fusion` dropped from 21 kernels to 18** once SigLIP became one call. 18 is Gemma's layer count,
+  so each of these kernels is most likely one Gemma layer's big prefix matmul fused with its residual add.
+  0.30 ms each for ~48 GFLOP at 712 tokens is ~80% of the v5e's peak: real compute, as the E0 trace guessed.
+- **The leftover slicing from the E0 trace is gone** (1.25 → 0.08 ms). The 243 slice kernels were per-slot
+  SigLIP bookkeeping, and batching removed them.
+- **Still no idle time.** Everything left is the model's own work.
+
+### Other measurements
+
+- **Compilation cache:** a second process with a warm cache makes its first call in 0.32–0.37 s instead of
+  3.3 s, about 10× faster startup. Per-call latency is identical (same program). It's opt-in
+  (`--compile-cache DIR`).
+- **First compile is a little slower than E0's** (3.3 s vs 2.5–2.9 s). E2's prefix code has one batched SigLIP
+  pass instead of a loop of three, which the compiler handles differently.
+- **E0 is still reproducible:** `--variant e0` gives 43.1 ms and the same parity numbers as the E0 run. The
+  compiled program differs from the original in one exact step (the image masks are picked with a gather
+  instead of slices), so outputs are bit-identical.
+
+### What E2 tells E3
+
+1. **The prefix is now 20.5 ms of 34.2.** The 200-token prompt padding is the next prefix waste. libero's
+   prompts are much shorter than 200 tokens, and every padded token still goes through all 18 Gemma layers.
+   That's E3's target.
+2. **The steps are now 40% of the time** (10 × 1.38 ms) and still ~1.8× their ideal. They're limited by
+   reading the action expert's weights at about half the memory bandwidth. That's the memory-bound work the
+   spec keeps in scope.
+3. **Batching beats looping on the TPU**, even when the math doesn't change. Worth remembering for any other
+   repeated call.
+
+### Lessons from E2
+
+1. **Skipping masked work is the cleanest kind of win:** −21% latency, the same answers, nothing removed. It
+   needed one config value and a static index.
+2. **A shared rule can fail a variant that is fine.** droid's floor is tight enough that a different matmul
+   shape can cross it on one value. Judge the shipped combination, and treat an intermediate failure as a
+   question to answer, not a result to hide.
+3. **Measuring each change alone pays.** The sweep showed batched SigLIP was worth twice the estimate, and it
+   caught the `skip_absent` droid result, which a single E2 run would have hidden.
+4. **One session, E0 first and last, gives tiny error bars:** 0.002–0.04 ms of spread against gains of 2–9 ms.
+5. **Another review before the TPU run paid off.** It found that a re-run would have recorded a warm cache as
+   "cold", and that the sweep's first-call time wasn't a compile time.

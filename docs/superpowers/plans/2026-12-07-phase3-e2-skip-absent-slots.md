@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** not started (written 2026-12-07). Scope: roadmap step **E2**, plus the two E1 items folded into it (spec §8, "E1 folded into E2").
+**Status:** done 2026-12-08. Results: [phase3-results.md](../../phase3-results.md), "E2". Written 2026-12-07. Scope: roadmap step **E2**, plus the two E1 items folded into it (spec §8, "E1 folded into E2").
 
 **Goal:** Stop computing camera slots that the config says are absent, encode all present slots in one SigLIP call, and add an opt-in persistent compilation cache. No feature is removed. Each change is measured on its own against E0 in one Colab session, and the faster combination ships as E2.
 
@@ -389,3 +389,21 @@ git commit -m "results: E2 on TPU v5e (skip config-absent slots, batched SigLIP,
 ```
 
 **Study:** read the sweep table together: which change bought what, and how sure the numbers are.
+
+---
+
+## As-built notes (2026-12-08)
+
+- Built on branch `phase3-e2`, inline (native) execution, with one fresh whole-branch review before the TPU run.
+- Additions beyond the plan: `options.name_of` (variant name in result metadata); `sweep --variants`;
+  `trace_engine_tpu.sh` passes `--variant e0` so it keeps reproducing the E0 trace.
+- Review fixes before the TPU run: `run_e2_tpu.sh` empties the compilation cache first, so a re-run on a
+  surviving VM still measures a cold cache; the sweep times each variant before its parity pass, so
+  `first_call_ms` is a real compile.
+- Deferred review minors: E0's program now picks the image masks with a gather instead of slices
+  (bit-identical outputs); the sweep failure message says "parity" for any failure; `--variants` isn't
+  validated before the checkpoint loads; a one-config re-run still re-runs the libero trace; an interrupted
+  fixture copy could nest into `tpu/tpu`.
+- TPU result: `e2` 34.2 ms p50 on both configs, parity pass. `skip_absent` alone failed droid's max_abs
+  floor on the TPU (109%) while `e2` passed (46%). Judged as rounding noise (see the results doc); `e2`
+  remains the default; tolerance unchanged.

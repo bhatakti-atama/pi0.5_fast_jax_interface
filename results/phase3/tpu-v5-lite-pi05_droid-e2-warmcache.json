@@ -1,0 +1,62 @@
+{
+  "metadata": {
+    "device_kind": "TPU v5 lite",
+    "platform": "tpu",
+    "jax_version": "0.12.1",
+    "jaxlib_version": "0.12.1",
+    "openpi_commit": "unknown",
+    "project_commit": "adbf0dd7c69967431d94ebf01713a72fa67c5406",
+    "xla_flags": "",
+    "libtpu_init_args": " --xla_tpu_use_enhanced_launch_barrier=true",
+    "date_utc": "2026-12-08T12:33:06+00:00",
+    "config": "pi05_droid",
+    "label": "e2-warmcache",
+    "variant": "e2"
+  },
+  "results": {
+    "device": {
+      "num_steps_10": {
+        "p50": 34.226882999973895,
+        "p90": 34.3134550000741,
+        "p99": 34.58006890990873,
+        "max": 34.79529800006276,
+        "mean": 34.230207349994544,
+        "n": 200
+      },
+      "num_steps_1": {
+        "p50": 21.789078999972844,
+        "p90": 21.88638090015047,
+        "p99": 22.097232279979835,
+        "max": 22.231826999814075,
+        "mean": 21.803018484979475,
+        "n": 200
+      },
+      "stage_split": {
+        "per_step_ms": 1.3819782222223391,
+        "prefix_ms": 20.407100777750504
+      },
+      "first_call_ms": {
+        "num_steps_10": 367.6659269999618,
+        "num_steps_1": 198.57860799993432
+      },
+      "fixture": "f00"
+    },
+    "end_to_end": {
+      "p50": 37.12805399982244,
+      "p90": 37.51533909994578,
+      "p99": 38.40911019021405,
+      "max": 38.77140700024029,
+      "mean": 37.18031313499978,
+      "n": 200
+    },
+    "peak_memory_bytes": 6731208192,
+    "ideal": {
+      "prefix_ms": null,
+      "suffix_total_ms": null,
+      "total_ms": null,
+      "measured_over_ideal": null
+    },
+    "load_ms": 31868.409575999976,
+    "compile_cache_dir": "/root/.cache/pi05_engine/jax_cache"
+  }
+}

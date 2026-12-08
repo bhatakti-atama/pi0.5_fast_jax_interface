@@ -12,7 +12,7 @@ action chunk back as fast and as consistently as possible.
 |---|---|---|
 | 1. Baseline | Measure, profile and record stock openpi π0.5 on an RTX 3080 and a TPU v5e | **done** (2026-12-05) |
 | 2. Pallas lab | Practice kernels: tiled elementwise and tiled matmul (quantized matmul deferred) | **done** (2026-12-07) |
-| 3. Engine | Our own π0.5 inference engine; target ≤ 30 ms p50 on a v5e-1 | in progress: E0 done (2026-12-07) |
+| 3. Engine | Our own π0.5 inference engine; target ≤ 30 ms p50 on a v5e-1 | in progress: E0 (2026-12-07) and E2 (2026-12-08) done; E1 folded into E2 |
 
 Phase 1 results (`pi05_libero`, device time, typical (p50) / worst 1 in 100 (p99)):
 
@@ -42,9 +42,12 @@ Phase 3 results so far (TPU v5e, device time p50 / p99; parity = worst rel_l2 vs
 |---|---|---|---|
 | openpi baseline (JAX 0.5.3) | 52.7 / 53.1 ms | 52.4 / 52.8 ms | reference |
 | E0 parity engine (JAX 0.12.1) | 43.2 / 43.4 ms | 43.2 / 43.4 ms | 48% / 63% of floor: pass |
+| E2 skip config-absent camera slots + batched SigLIP | **34.2 / 34.7 ms** | **34.2 / 34.5 ms** | 53% / 60% of floor: pass |
 
 E0 does the same math as openpi; the 9.5 ms gap most likely comes from the newer compiler, not E0's code.
-E1 measures from E0. Details: [docs/phase3-results.md](docs/phase3-results.md).
+E1 was folded into E2 after a trace showed the newer compiler had already removed its main target. E2 cuts
+21% by not computing the camera slot both configs leave empty, and by encoding the cameras in one batch.
+Details: [docs/phase3-results.md](docs/phase3-results.md).
 
 ## Docs
 
@@ -58,7 +61,8 @@ E1 measures from E0. Details: [docs/phase3-results.md](docs/phase3-results.md).
 | [Phase 1 plan](docs/superpowers/plans/2026-12-04-phase1-baseline.md) | The task-by-task plan, plus as-built notes |
 | [Phase 2 plan](docs/superpowers/plans/2026-12-06-phase2-pallas-lab.md) | The task-by-task plan, plus as-built notes |
 | [Phase 3 / E0 plan](docs/superpowers/plans/2026-12-07-phase3-e0-parity-engine.md) | The task-by-task plan, plus as-built notes |
-| [docs/colab-tpu-runbook.md](docs/colab-tpu-runbook.md) | Copy-paste Colab cells to rerun Phase 1, Phase 2 or Phase 3 (E0) on a TPU |
+| [Phase 3 / E2 plan](docs/superpowers/plans/2026-12-07-phase3-e2-skip-absent-slots.md) | The task-by-task plan, plus as-built notes |
+| [docs/colab-tpu-runbook.md](docs/colab-tpu-runbook.md) | Copy-paste Colab cells to rerun Phase 1, Phase 2 or Phase 3 (E0, E2) on a TPU |
 
 ## Setup (Phase 1: stock openpi)
 
