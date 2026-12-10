@@ -7,15 +7,17 @@ from models.pi05.options import E0, VARIANTS, EngineOptions, get_options
 
 
 def test_variants_names_and_values():
-    assert list(VARIANTS) == ["e0", "skip_absent", "siglip_batched", "e2"]
-    assert VARIANTS["e0"] == E0 == EngineOptions(skip_absent_slots=False, siglip_batched=False)
-    assert VARIANTS["skip_absent"] == EngineOptions(skip_absent_slots=True, siglip_batched=False)
-    assert VARIANTS["siglip_batched"] == EngineOptions(skip_absent_slots=False, siglip_batched=True)
-    assert VARIANTS["e2"] == EngineOptions()  # the defaults are E2
+    assert list(VARIANTS) == ["e0", "skip_absent", "siglip_batched", "e2", "e3"]
+    off = dict(prompt_buckets=False)
+    assert VARIANTS["e0"] == E0 == EngineOptions(skip_absent_slots=False, siglip_batched=False, **off)
+    assert VARIANTS["skip_absent"] == EngineOptions(skip_absent_slots=True, siglip_batched=False, **off)
+    assert VARIANTS["siglip_batched"] == EngineOptions(skip_absent_slots=False, siglip_batched=True, **off)
+    assert VARIANTS["e2"] == EngineOptions(**off)
+    assert VARIANTS["e3"] == EngineOptions()  # the defaults are E3
 
 
 def test_get_options_unknown_name():
-    assert get_options("e2") == EngineOptions()
+    assert get_options("e3") == EngineOptions()
     with pytest.raises(KeyError, match="e0"):
         get_options("nope")
 

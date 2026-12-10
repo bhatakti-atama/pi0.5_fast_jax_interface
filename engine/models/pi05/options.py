@@ -18,15 +18,21 @@ class EngineOptions:
     # Folded in from E1: run the remaining slots through SigLIP as one batch. One pass over
     # SigLIP's weights instead of one per slot, and bigger matmuls for the MXU.
     siglip_batched: bool = True
+    # E3 / B2: run each prompt at the smallest of Pi05Config.token_buckets that holds its real
+    # tokens, instead of always at 200. The cut-off tokens are padding (mask False), which no
+    # valid token ever attended to. Applied on the host by Pi05Engine; the model code is unchanged.
+    prompt_buckets: bool = True
 
 
-E0 = EngineOptions(skip_absent_slots=False, siglip_batched=False)  # openpi's structure, exactly
+# openpi's structure, exactly
+E0 = EngineOptions(skip_absent_slots=False, siglip_batched=False, prompt_buckets=False)
 
 VARIANTS: dict[str, EngineOptions] = {
     "e0": E0,
-    "skip_absent": EngineOptions(skip_absent_slots=True, siglip_batched=False),
-    "siglip_batched": EngineOptions(skip_absent_slots=False, siglip_batched=True),
-    "e2": EngineOptions(),
+    "skip_absent": EngineOptions(skip_absent_slots=True, siglip_batched=False, prompt_buckets=False),
+    "siglip_batched": EngineOptions(skip_absent_slots=False, siglip_batched=True, prompt_buckets=False),
+    "e2": EngineOptions(prompt_buckets=False),
+    "e3": EngineOptions(),
 }
 
 

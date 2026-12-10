@@ -62,8 +62,18 @@ class Pi05Config:
     # openpi's LiberoInputs / DroidInputs always send slot 2 as a zero image with mask False.
     # A config that fills all 3 keeps the default, and E2's skip then removes nothing.
     present_slots: tuple[int, ...] = (0, 1, 2)
+    # E3: the prompt lengths the engine compiles for. Each request runs at the smallest bucket
+    # that holds its real tokens (models/pi05/buckets.py). The last bucket must be max_token_len,
+    # so every prompt the tokenizer can produce has a bucket.
+    token_buckets: tuple[int, ...] = (32, 64, 128, 200)
 
     def __post_init__(self):
+        b = self.token_buckets
+        if not b or any(x <= 0 for x in b) or any(x >= y for x, y in zip(b, b[1:])) or b[-1] != self.max_token_len:
+            raise ValueError(
+                f"{self.name}: token_buckets must be non-empty, positive, strictly increasing and end at "
+                f"max_token_len={self.max_token_len}; got {b!r}"
+            )
         s = self.present_slots
         if not s or list(s) != sorted(set(s)) or not all(0 <= i < self.num_slots for i in s):
             raise ValueError(
@@ -103,7 +113,7 @@ _CONFIGS = {
         llm=GemmaConfig(width=64, depth=2, mlp_dim=128, num_heads=8, num_kv_heads=1, head_dim=16),
         expert=GemmaConfig(width=32, depth=2, mlp_dim=64, num_heads=8, num_kv_heads=1, head_dim=16),
         siglip=SiglipConfig(image_size=28, patch=14, width=32, depth=2, mlp_dim=64, num_heads=2, out_dim=64),
-        max_token_len=12, vocab_size=300, present_slots=(0, 1),
+        max_token_len=12, vocab_size=300, present_slots=(0, 1), token_buckets=(4, 8, 12),
     ),
 }
 
