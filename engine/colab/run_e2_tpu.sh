@@ -49,7 +49,8 @@ for config in "${CONFIGS[@]}"; do
   floor="../results/phase1/noise-floor-$config-cpu-vs-tpu.json"
 
   echo "== $config: variant sweep (first run downloads the checkpoint, ~12 GB)"
-  (cd engine && "$PY" -m bench.sweep --config "$config" --fixtures "$fx" --floor "$floor" --label e2-sweep) \
+  (cd engine && "$PY" -m bench.sweep --config "$config" --fixtures "$fx" --floor "$floor" --label e2-sweep \
+      --variants e0 skip_absent siglip_batched e2 e0) \
     || echo "   A VARIANT FAILED PARITY for $config: continuing. Send Claude the output."
   save
 

@@ -15,9 +15,10 @@ def test_bench_writes_expected_keys(tmp_path):
     data = json.loads(path.read_text())
     r = data["results"]
     assert path.name == "cpu-tiny-t.json" and path.parent.name == "phase3"
-    assert set(r["device"]) == {"num_steps_10", "num_steps_1", "stage_split", "first_call_ms", "fixture"}
+    assert set(r["device"]) == {"num_steps_10", "num_steps_1", "stage_split", "first_call_after_warmup_ms",
+                                "fixture", "bucket"}
     assert r["device"]["num_steps_10"]["n"] == 3 and r["end_to_end"]["n"] == 3
-    assert set(r) >= {"device", "end_to_end", "peak_memory_bytes", "ideal", "load_ms"}
+    assert set(r) >= {"device", "end_to_end", "peak_memory_bytes", "ideal", "load_ms", "warmup_ms", "per_bucket"}
     assert r["ideal"]["measured_over_ideal"] is None and r["ideal"]["total_ms"] is None  # CPU: no roofline entry
     exp = stage_split(r["device"]["num_steps_1"]["p50"], r["device"]["num_steps_10"]["p50"])
     assert r["device"]["stage_split"] == pytest.approx(exp)
@@ -60,3 +61,69 @@ def test_bench_main_passes_variant(tmp_path, monkeypatch):
     bench_engine.main(["--config", "tiny", "--fixtures", str(tmp_path / "fx"), "--iters", "2", "--variant",
                        "siglip_batched", "--label", "t"], results_root=tmp_path / "r")
     assert seen == [VARIANTS["siglip_batched"]]
+
+
+def _count_traces(monkeypatch) -> list:
+    from models.pi05 import model as model_mod
+
+    traces = []
+    real = model_mod.sample_actions
+
+    def counting(*args, **kwargs):
+        traces.append((kwargs["num_steps"], args[2].tokens.shape[-1]))  # runs only while tracing
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(model_mod, "sample_actions", counting)
+    return traces
+
+
+def test_bench_warms_up_every_bucket_before_timing(tmp_path, monkeypatch):
+    traces = _count_traces(monkeypatch)
+    eng = tiny_engine()  # e3; the stub preprocessor gives 5 real tokens -> bucket 8
+    real_warmup = eng.warmup
+    after_warmup = []
+
+    def warmup(*args, **kwargs):
+        ms = real_warmup(*args, **kwargs)
+        after_warmup.append(len(traces))
+        return ms
+
+    eng.warmup = warmup
+    fixtures = [Fixture(id="f00", obs={"seed": 0}, noise=np.zeros((4, 32), np.float32))]
+    path = bench_engine.run(eng, fixtures, iters=2, label="t", results_root=tmp_path)
+    r = json.loads(path.read_text())["results"]
+    # Every compile happened inside warmup: 3 buckets x 2 step counts, nothing traced after it.
+    assert after_warmup == [6] and len(traces) == 6
+    assert sorted(traces) == [(n, b) for n in (1, 10) for b in (4, 8, 12)]
+    assert r["warmup_ms"] > 0 and r["device"]["bucket"] == 8
+    assert [e["bucket"] for e in r["per_bucket"]] == [8, 12]  # every bucket >= the fixture's
+    assert all(e["num_steps_10"]["n"] == 2 for e in r["per_bucket"])
+
+
+def test_bench_e2_has_no_per_bucket(tmp_path):
+    from models.pi05.options import VARIANTS
+
+    fixtures = [Fixture(id="f00", obs={"seed": 0}, noise=np.zeros((4, 32), np.float32))]
+    path = bench_engine.run(tiny_engine().with_options(VARIANTS["e2"]), fixtures, iters=2, label="t",
+                            results_root=tmp_path)
+    r = json.loads(path.read_text())["results"]
+    assert r["per_bucket"] is None and r["device"]["bucket"] is None
+
+
+def test_bench_default_variant_is_e3(tmp_path, monkeypatch):
+    from fixtures import save_fixtures
+    from models.pi05.options import VARIANTS
+
+    save_fixtures(tmp_path / "fx", [Fixture(id="f00", obs={"seed": 0}, noise=np.zeros((4, 32), np.float32))], {})
+    seen = []
+
+    class FakeEngine:
+        @staticmethod
+        def load(name, options=None):
+            seen.append(options)
+            return tiny_engine().with_options(options)
+
+    monkeypatch.setattr(bench_engine, "Pi05Engine", FakeEngine)
+    path = bench_engine.main(["--config", "tiny", "--fixtures", str(tmp_path / "fx"), "--iters", "2"],
+                             results_root=tmp_path / "r")
+    assert seen == [VARIANTS["e3"]] and path.name == "cpu-tiny-e3.json"

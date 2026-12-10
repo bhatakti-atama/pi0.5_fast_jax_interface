@@ -4,9 +4,13 @@ Run from engine/ (on Colab: through engine/colab/run_engine_tpu.sh):
   uv run python -m bench.bench_engine --config pi05_libero --fixtures ../results/fixtures/pi05_libero/tpu
 
 The result keys match reference/bench_openpi.py:
+- warmup: `engine.warmup` compiles every program first (with E3, one per prompt bucket and
+  step count), timed as `warmup_ms`, so no compile ever lands in a timed loop;
 - device view: inputs placed on the device once; num_steps=10 and num_steps=1, each with
-  its first (compiling) call timed separately, then 5 warmup calls, then `iters` timed calls;
+  its first call (already compiled) timed separately, then 5 warmup calls, then `iters` timed calls;
   the stage split (prefix vs per denoising step) comes from the two p50s;
+- per bucket (E3 only): the 10-step device time at every bucket from the fixture's own up to
+  the longest, i.e. what each extra block of padded tokens costs;
 - end-to-end view: numpy observation in → numpy robot actions out, cycling through all fixtures.
 Plus `ideal` (spec §4.2's roofline estimate for this TPU) and `load_ms` (checkpoint load time).
 """
@@ -42,9 +46,12 @@ def ideal_for(device_kind: str, config: str, total_p50_ms: float) -> dict:
     return {"prefix_ms": prefix, "suffix_total_ms": suffix, "total_ms": total, "measured_over_ideal": total_p50_ms / total}
 
 
-def device_view(engine: Pi05Engine, fixture: Fixture, num_steps: int, iters: int) -> tuple[dict, float]:
-    call = engine.device_call(engine.preprocessor.inputs(fixture.obs), fixture.noise, num_steps=num_steps)
-    # The first call compiles (once per num_steps): a robot pays it at startup, not per request.
+def device_view(engine: Pi05Engine, fixture: Fixture, num_steps: int, iters: int,
+                bucket: int | None = None) -> tuple[dict, float]:
+    call = engine.device_call(engine.preprocessor.inputs(fixture.obs), fixture.noise, num_steps=num_steps,
+                              bucket=bucket)
+    # Without a prior warmup the first call compiles (once per num_steps and input shape): a robot
+    # pays it at startup, not per request. After engine.warmup it's just the first run.
     start = time.perf_counter()
     jax.block_until_ready(call())
     first_ms = (time.perf_counter() - start) * 1000.0
@@ -58,8 +65,18 @@ def _peak_memory_bytes() -> int | None:
 
 def run(engine: Pi05Engine, fixtures: list[Fixture], *, iters: int, label: str, results_root: Path,
         load_ms: float | None = None, compile_cache_dir: str | None = None) -> Path:
+    # Compile everything up front, as a robot would at startup. With E3 a request can land in any
+    # bucket, and a compile inside a timed loop would swamp the numbers.
+    warmup_ms = engine.warmup(num_steps=(10, 1))
     s10, first10 = device_view(engine, fixtures[0], num_steps=10, iters=iters)
     s1, first1 = device_view(engine, fixtures[0], num_steps=1, iters=iters)
+    bucket = engine.bucket_for(engine.preprocessor.inputs(fixtures[0].obs))
+    per_bucket = None
+    if bucket is not None:
+        # The same request forced into each larger bucket: how latency grows with padded length,
+        # the evidence for (or against) the bucket sizes.
+        per_bucket = [{"bucket": b, "num_steps_10": device_view(engine, fixtures[0], 10, iters, bucket=b)[0]}
+                      for b in engine.cfg.token_buckets if b >= bucket]
 
     # End to end: engine.infer returns numpy, which already waited for the device, so no extra block.
     cycle = itertools.cycle(fixtures)
@@ -76,14 +93,18 @@ def run(engine: Pi05Engine, fixtures: list[Fixture], *, iters: int, label: str, 
             "num_steps_10": s10,
             "num_steps_1": s1,
             "stage_split": stage_split(s1["p50"], s10["p50"]),
-            "first_call_ms": {"num_steps_10": first10, "num_steps_1": first1},
+            # Measured after warmup, so not a compile time (the compile cost is warmup_ms).
+            "first_call_after_warmup_ms": {"num_steps_10": first10, "num_steps_1": first1},
             "fixture": fixtures[0].id,
+            "bucket": bucket,  # the prompt length the fixture ran at (None: no prompt buckets)
         },
+        "warmup_ms": warmup_ms,
+        "per_bucket": per_bucket,
         "end_to_end": summarize_ms(e2e_samples),
         "peak_memory_bytes": _peak_memory_bytes(),
         "ideal": ideal_for(device_kind, engine.cfg.name, s10["p50"]),
         "load_ms": load_ms,
-        "compile_cache_dir": compile_cache_dir,  # set: first_call_ms may be a cache load, not a compile
+        "compile_cache_dir": compile_cache_dir,  # set: warmup_ms may be mostly cache loads, not compiles
     }
     path = write_result(
         result_path("phase3", device_kind, engine.cfg.name, label, root=results_root),
@@ -94,6 +115,11 @@ def run(engine: Pi05Engine, fixtures: list[Fixture], *, iters: int, label: str, 
     print(f"device p50/p99 (10 steps): {s10['p50']:.2f} / {s10['p99']:.2f} ms")
     print(f"prefix ~{split['prefix_ms']:.2f} ms, per step ~{split['per_step_ms']:.3f} ms")
     print(f"end-to-end p50/p99: {results['end_to_end']['p50']:.2f} / {results['end_to_end']['p99']:.2f} ms")
+    print(f"warmup (compile every program): {warmup_ms:.0f} ms")
+    if per_bucket is not None:
+        print(f"bucket used: {bucket} tokens")
+        for e in per_bucket:
+            print(f"  bucket {e['bucket']:>4}: device p50 {e['num_steps_10']['p50']:.2f} ms")
     print(f"wrote {path}")
     return path
 
@@ -103,8 +129,8 @@ def main(argv: list[str] | None = None, results_root: Path = Path("../results"))
     p.add_argument("--config", required=True)
     p.add_argument("--fixtures", required=True, type=Path)
     p.add_argument("--iters", type=int, default=200)
-    p.add_argument("--label", default="e2")
-    p.add_argument("--variant", choices=list(VARIANTS), default="e2", help="engine options (models/pi05/options.py)")
+    p.add_argument("--label", default="e3")
+    p.add_argument("--variant", choices=list(VARIANTS), default="e3", help="engine options (models/pi05/options.py)")
     p.add_argument("--compile-cache", type=Path, default=None, help="persistent compilation cache directory (opt-in)")
     args = p.parse_args(argv)
     cache_dir = None if args.compile_cache is None else str(enable_compile_cache(args.compile_cache))

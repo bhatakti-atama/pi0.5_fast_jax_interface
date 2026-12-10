@@ -1,15 +1,15 @@
 """Compare engine variants in one process: parity and device timing for each, E0 first and last.
 
-Run from engine/ (on Colab: through engine/colab/run_e2_tpu.sh):
+Run from engine/ (on Colab: through engine/colab/run_e3_tpu.sh):
   uv run python -m bench.sweep --config pi05_libero --fixtures ../results/fixtures/pi05_libero/tpu \
       --floor ../results/phase1/noise-floor-pi05_libero-cpu-vs-tpu.json
 
-Why one process: benchmark rule 7 says each change is measured against E0 in the same session,
+Why one process: benchmark rule 7 says each change is measured against the step before it in the same session,
 on the same chip, with the same flags. Options change the compiled program but not the weights,
 so the checkpoint is loaded once and every variant runs on the same device copy.
 
-Why E0 twice: the gap between the first and the last E0 run is this session's own run-to-run
-noise. A variant's gain smaller than that gap isn't a measured gain.
+Why the baseline twice (the first variant, run again last): the gap between its two runs is this
+session's own run-to-run noise. A variant's gain smaller than that gap isn't a measured gain.
 
 A variant that fails parity is recorded and timed anyway; the exit code is 1 if any failed.
 """
@@ -29,9 +29,9 @@ from benchlib import collect_metadata, result_path, stage_split, write_result
 from fixtures import Fixture, load_fixtures
 from metrics import compare_sets
 from models.pi05.engine import Pi05Engine
-from models.pi05.options import get_options
+from models.pi05.options import VARIANTS, get_options
 
-DEFAULT_VARIANTS = ["e0", "skip_absent", "siglip_batched", "e2", "e0"]
+DEFAULT_VARIANTS = ["e2", "e3", "e2"]
 
 
 def _one(engine: Pi05Engine, fixtures: list[Fixture], tolerance: dict, iters: int) -> dict:
@@ -50,6 +50,7 @@ def _one(engine: Pi05Engine, fixtures: list[Fixture], tolerance: dict, iters: in
         "num_steps_1": s1,
         "stage_split": stage_split(s1["p50"], s10["p50"]),
         "first_call_ms": {"num_steps_10": first10, "num_steps_1": first1},
+        "bucket": engine.bucket_for(engine.preprocessor.inputs(fixtures[0].obs)),  # None: no prompt buckets
     }
 
 
@@ -69,14 +70,15 @@ def run(engine: Pi05Engine, fixtures: list[Fixture], floor: dict, *, variants: l
               f"{floor['rel_l2']:.5f})  device p50/p99 {v['num_steps_10']['p50']:.2f} / {v['num_steps_10']['p99']:.2f} ms  "
               f"prefix {s['prefix_ms']:.2f} ms  per step {s['per_step_ms']:.3f} ms", flush=True)
 
-    spread = abs(out["e0"]["num_steps_10"]["p50"] - out["e0_repeat"]["num_steps_10"]["p50"]) \
-        if "e0" in out and "e0_repeat" in out else None
-    results = {"variants": out, "e0_spread_ms": spread, "tolerance": floor, "fixture": fixtures[0].id}
+    base = variants[0]
+    spread = abs(out[base]["num_steps_10"]["p50"] - out[f"{base}_repeat"]["num_steps_10"]["p50"]) \
+        if f"{base}_repeat" in out else None
+    results = {"variants": out, "baseline_spread_ms": spread, "tolerance": floor, "fixture": fixtures[0].id}
     device_kind = jax.devices()[0].device_kind
     path = write_result(result_path("phase3", device_kind, engine.cfg.name, label, root=results_root),
                         results, {**collect_metadata(engine.cfg.name, label), "variants": variants})
     if spread is not None:
-        print(f"E0 run-to-run spread: {spread:.3f} ms")
+        print(f"{base} run-to-run spread: {spread:.3f} ms")
     print(f"wrote {path}")
     return path
 
@@ -87,8 +89,9 @@ def main(argv: list[str] | None = None, results_root: Path = Path("../results"))
     p.add_argument("--fixtures", required=True, type=Path, help="openpi's fixtures from the same device type")
     p.add_argument("--floor", required=True, type=Path, help="noise-floor JSON giving the tolerance")
     p.add_argument("--iters", type=int, default=200)
-    p.add_argument("--label", default="e2-sweep")
-    p.add_argument("--variants", nargs="+", default=DEFAULT_VARIANTS)
+    p.add_argument("--label", default="e3-sweep")
+    # choices: a typo fails here, before the checkpoint load, not minutes later.
+    p.add_argument("--variants", nargs="+", choices=list(VARIANTS), default=DEFAULT_VARIANTS)
     args = p.parse_args(argv)
 
     fixtures, _ = load_fixtures(args.fixtures)

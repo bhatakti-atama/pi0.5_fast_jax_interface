@@ -33,7 +33,7 @@ def run(argv: list[str] | None = None, results_root: Path = Path("../results")) 
     p.add_argument("--fixtures", required=True, type=Path, help="openpi's fixtures from the same device type")
     p.add_argument("--floor", required=True, type=Path, help="noise-floor JSON giving the tolerance")
     p.add_argument("--label", required=True)
-    p.add_argument("--variant", choices=list(VARIANTS), default="e2", help="engine options (models/pi05/options.py)")
+    p.add_argument("--variant", choices=list(VARIANTS), default="e3", help="engine options (models/pi05/options.py)")
     args = p.parse_args(argv)
 
     fixtures, fx_meta = load_fixtures(args.fixtures)
@@ -42,8 +42,11 @@ def run(argv: list[str] | None = None, results_root: Path = Path("../results")) 
 
     engine = Pi05Engine.load(args.config, options=get_options(args.variant))
     ours, theirs = {}, {}
+    buckets = set()
     for f in fixtures:
-        ours[f.id] = engine.model_actions(engine.preprocessor.inputs(f.obs), f.noise)
+        inp = engine.preprocessor.inputs(f.obs)
+        buckets.add(engine.bucket_for(inp))  # E3: which prompt lengths the fixtures exercised
+        ours[f.id] = engine.model_actions(inp, f.noise)
         theirs[f.id] = f.model_actions
         print(f"{f.id} done", flush=True)
 
@@ -51,7 +54,8 @@ def run(argv: list[str] | None = None, results_root: Path = Path("../results")) 
     passed = cmp["worst_max_abs"] <= tolerance["max_abs"] and cmp["worst_rel_l2"] <= tolerance["rel_l2"]
     results = {"passed": passed, "tolerance": tolerance, **cmp}
     meta = {**collect_metadata(args.config, f"parity-{args.label}"), "variant": args.variant, "fixtures": str(args.fixtures),
-            "fixtures_meta": fx_meta, "floor": str(args.floor)}
+            "fixtures_meta": fx_meta, "floor": str(args.floor),
+            "buckets_used": None if buckets == {None} else sorted(buckets)}
     path = write_result(
         result_path("phase3", jax.devices()[0].device_kind, args.config, f"parity-{args.label}", root=results_root),
         results, meta,

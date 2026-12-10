@@ -22,11 +22,12 @@ from models.pi05.weights import expected_shapes, unflatten
 CONFIGS = ("pi05_libero", "pi05_droid")
 
 
-def lower_config(name: str, num_steps: int, variant: str = "e2") -> str:
+def lower_config(name: str, num_steps: int, variant: str = "e2", tokens: int | None = None) -> str:
+    """Lower one program for a TPU. `tokens` is the prompt length (an E3 bucket); default max_token_len."""
     cfg = get_config(name)
     spec = jax.ShapeDtypeStruct
     params = unflatten({k: spec(s, jnp.bfloat16) for k, s in expected_shapes(cfg).items()})
-    n, t = cfg.siglip.image_size, cfg.max_token_len
+    n, t = cfg.siglip.image_size, tokens or cfg.max_token_len
     inputs = model.Inputs(
         images=spec((1, cfg.num_slots, n, n, 3), jnp.float32),
         image_masks=spec((1, cfg.num_slots), jnp.bool_),
@@ -45,6 +46,10 @@ def main() -> None:
             for steps in (1, 10):
                 lower_config(name, steps, variant)
                 print(f"OK  {name} {variant} num_steps={steps}")
+        # E3 runs one program per prompt bucket: lower each.
+        for b in get_config(name).token_buckets:
+            lower_config(name, 10, "e3", tokens=b)
+            print(f"OK  {name} e3 bucket={b} num_steps=10")
 
 
 if __name__ == "__main__":

@@ -27,6 +27,11 @@ def _setup(tmp_path, offset):
             cls.loaded_with.append(options)
             return cls()
 
+        bucket_by_i = {0: 32, 1: 64}  # what the real engine's bucket_for would return, per fixture
+
+        def bucket_for(self, inp):
+            return self.bucket_by_i[int(inp["i"])]
+
         def model_actions(self, inp, noise, num_steps=10):
             return by_noise[np.asarray(noise).tobytes()] + offset
 
@@ -63,8 +68,16 @@ def test_parity_variant_reaches_engine_and_metadata(tmp_path, monkeypatch):
     assert json.loads(path.read_text())["metadata"]["variant"] == "e0"
 
 
-def test_parity_default_variant_is_e2(tmp_path, monkeypatch):
-    from models.pi05.options import VARIANTS
-
+def test_parity_default_variant_is_e3(tmp_path, monkeypatch):
     code, data = _run(tmp_path, monkeypatch, offset=0.0)
-    assert data["metadata"]["variant"] == "e2"
+    assert data["metadata"]["variant"] == "e3"
+    assert data["metadata"]["buckets_used"] == [32, 64]
+
+
+def test_parity_buckets_used_is_none_without_buckets(tmp_path, monkeypatch):
+    fake, floor = _setup(tmp_path, 0.0)
+    fake.bucket_by_i = {0: None, 1: None}  # bucket_for returns None when options don't bucket
+    monkeypatch.setattr(parity, "Pi05Engine", fake)
+    _, path = parity.run(["--config", "tiny", "--fixtures", str(tmp_path / "fx"), "--floor", str(floor),
+                          "--label", "t", "--variant", "e2"], results_root=tmp_path / "results")
+    assert json.loads(path.read_text())["metadata"]["buckets_used"] is None
