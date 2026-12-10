@@ -38,6 +38,8 @@ class Pi05Engine:
 
     @classmethod
     def load(cls, config_name: str, options: EngineOptions = VARIANTS["e3"]) -> Pi05Engine:
+        """Load weights and preprocessing. Doesn't compile anything: call `warmup()` once at startup,
+        or the first request in each prompt bucket pays a compile (seconds on a TPU)."""
         cfg = get_config(config_name)
         params = load_params(assets.checkpoint_dir(config_name) / "params", cfg)
         return cls(cfg, params, load_preprocessor(cfg), options)
