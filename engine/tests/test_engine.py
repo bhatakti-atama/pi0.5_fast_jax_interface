@@ -71,8 +71,8 @@ def test_absent_slot_marked_present_raises():
 
     from models.pi05.options import VARIANTS
 
-    eng = tiny_engine()  # default options: e2; tiny's present_slots = (0, 1)
-    assert eng.options == VARIANTS["e2"]
+    eng = tiny_engine()  # default options: e3; tiny's present_slots = (0, 1)
+    assert eng.options == VARIANTS["e3"]
     inp = dataclasses.replace(eng.preprocessor.inputs({"seed": 0}), image_masks=np.array([True, True, True]))
     noise = np.zeros((4, 32), np.float32)
     with pytest.raises(ValueError, match="right_wrist_0_rgb"):
@@ -85,7 +85,7 @@ def test_absent_slot_marked_present_raises():
 def test_with_options_shares_params_not_programs():
     from models.pi05.options import VARIANTS
 
-    e2 = tiny_engine()
+    e2 = tiny_engine().with_options(VARIANTS["e2"])
     e0 = e2.with_options(VARIANTS["e0"])
     assert e0.params is e2.params and e0.preprocessor is e2.preprocessor and e0.cfg is e2.cfg
     assert e0.options == VARIANTS["e0"] and e2.options == VARIANTS["e2"]

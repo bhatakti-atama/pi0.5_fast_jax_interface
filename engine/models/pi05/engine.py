@@ -8,6 +8,7 @@ Two ways in, matching the two benchmark views (spec §6):
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 
 import jax
@@ -15,6 +16,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from models.pi05 import assets, model
+from models.pi05.buckets import pick_bucket, real_length, trim_to_bucket
 from models.pi05.config import Pi05Config, get_config
 from models.pi05.options import VARIANTS, EngineOptions
 from models.pi05.preprocess import Preprocessor, load_preprocessor
@@ -27,7 +29,7 @@ SLOT_NAMES = ("base_0_rgb", "left_wrist_0_rgb", "right_wrist_0_rgb")  # openpi's
 
 class Pi05Engine:
     def __init__(self, cfg: Pi05Config, params: Params, preprocessor: Preprocessor,
-                 options: EngineOptions = VARIANTS["e2"]):
+                 options: EngineOptions = VARIANTS["e3"]):
         self.cfg = cfg
         self.params = params
         self.preprocessor = preprocessor
@@ -35,7 +37,7 @@ class Pi05Engine:
         self._fns: dict[int, Callable] = {}  # one compiled program per num_steps, for these options
 
     @classmethod
-    def load(cls, config_name: str, options: EngineOptions = VARIANTS["e2"]) -> Pi05Engine:
+    def load(cls, config_name: str, options: EngineOptions = VARIANTS["e3"]) -> Pi05Engine:
         cfg = get_config(config_name)
         params = load_params(assets.checkpoint_dir(config_name) / "params", cfg)
         return cls(cfg, params, load_preprocessor(cfg), options)
@@ -65,16 +67,71 @@ class Pi05Engine:
                     f"Use a config whose present_slots include it, or options with skip_absent_slots=False."
                 )
 
+    def bucket_for(self, inp: ModelInputs) -> int | None:
+        """The prompt length this request runs at (E3), or None when options don't bucket prompts."""
+        if not self.options.prompt_buckets:
+            return None
+        return pick_bucket(real_length(inp.token_mask), self.cfg.token_buckets)
+
+    def _prepare(self, inp: ModelInputs, bucket: int | None = None) -> ModelInputs:
+        """Host-side checks and E3's trim, run before every call.
+
+        E3 cuts the prompt's trailing padding down to a bucket here, on the host, so the device
+        never sees a padding token past the bucket. The bucket is a Python int, so each bucket is a
+        fixed input shape and jit keeps one compiled program per bucket (see warmup).
+        `bucket` forces a larger bucket than needed; the benchmark uses it to time every bucket.
+        """
+        self._check_inputs(inp)
+        if not self.options.prompt_buckets:
+            if bucket is not None:
+                raise ValueError("a bucket was given, but these options don't use prompt buckets (prompt_buckets=False)")
+            return inp
+        if bucket is None:
+            bucket = self.bucket_for(inp)
+        elif bucket not in self.cfg.token_buckets:
+            raise ValueError(f"bucket {bucket} is not one of config {self.cfg.name!r}'s token_buckets {self.cfg.token_buckets}")
+        return trim_to_bucket(inp, bucket)
+
+    def warmup(self, num_steps: tuple[int, ...] = (10,)) -> float:
+        """Compile (and run once) every program a request can need; returns the elapsed ms.
+
+        With prompt buckets that's one program per bucket per step count, otherwise the single
+        full-length shape. jit keys its cache on input shapes and dtypes, not values, so dummy
+        inputs with real shapes and dtypes build exactly the programs real requests reuse:
+        afterwards no request waits on a compile, whichever bucket it lands in.
+        """
+        cfg = self.cfg
+        n = cfg.max_token_len
+        dummy = ModelInputs(
+            images=np.zeros((cfg.num_slots, cfg.siglip.image_size, cfg.siglip.image_size, 3), np.float32),
+            image_masks=np.array([i in cfg.present_slots for i in range(cfg.num_slots)]),
+            tokens=np.zeros(n, np.int32),
+            token_mask=np.arange(n) < 1,  # 1 real token (BOS); _prepare(bucket=b) sets the shape
+            state=np.zeros(cfg.action_dim, np.float32),
+        )
+        noise = np.zeros((cfg.action_horizon, cfg.action_dim), np.float32)
+        buckets = cfg.token_buckets if self.options.prompt_buckets else (None,)
+        t0 = time.perf_counter()
+        for steps in num_steps:
+            for b in buckets:
+                self.device_call(dummy, noise, num_steps=steps, bucket=b)().block_until_ready()
+        return (time.perf_counter() - t0) * 1e3
+
     def _fn(self, num_steps: int) -> Callable:
-        # jit compiles on the first call for each new set of input shapes; num_steps changes the
-        # program itself (the loop's step size), so each value gets its own jitted function.
+        # jit compiles on the first call for each new set of input shapes (so once per E3 bucket);
+        # num_steps changes the program itself (the loop's step size), so each value gets its own
+        # jitted function.
         if num_steps not in self._fns:
             self._fns[num_steps] = model.make_sample_fn(self.cfg, num_steps, self.options)
         return self._fns[num_steps]
 
-    def device_call(self, inp: ModelInputs, noise: np.ndarray, num_steps: int = 10) -> Callable[[], jax.Array]:
-        """A zero-argument call over inputs already on the device (same contract as openpi_runner.make_device_call)."""
-        self._check_inputs(inp)
+    def device_call(self, inp: ModelInputs, noise: np.ndarray, num_steps: int = 10,
+                    bucket: int | None = None) -> Callable[[], jax.Array]:
+        """A zero-argument call over inputs already on the device (same contract as openpi_runner.make_device_call).
+
+        `bucket` (E3 only) forces a prompt length bucket instead of the smallest that fits.
+        """
+        inp = self._prepare(inp, bucket)
         inputs = jax.device_put(model.inputs_from_numpy(inp))
         noise_dev = jax.device_put(jnp.asarray(noise, jnp.float32)[None])
         fn = self._fn(num_steps)
@@ -87,7 +144,7 @@ class Pi05Engine:
 
     def model_actions(self, inp: ModelInputs, noise: np.ndarray, num_steps: int = 10) -> np.ndarray:
         """[H, 32] float32 model-space actions (before un-normalizing)."""
-        self._check_inputs(inp)
+        inp = self._prepare(inp)
         out = self._fn(num_steps)(self.params, model.inputs_from_numpy(inp), jnp.asarray(noise, jnp.float32)[None])
         return np.asarray(jax.device_get(out))[0].astype(np.float32)
 
