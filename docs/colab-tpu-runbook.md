@@ -381,3 +381,74 @@ Download the new files from `MyDrive/pi05_engine/results/phase3/` (`*-e2-sweep.j
 - `ValueError: slot 2 (right_wrist_0_rgb) is marked present ...`: the inputs and the config disagree about
   which cameras exist. Send Claude the output.
 - Anything from Phase 3 / E0's list above.
+
+# Phase 3 / E3 — prompt length buckets
+
+Measures E3 against E2 in one session: a sweep runs E2, E3, then E2 again, with parity and timing for
+each. Then E3's own parity, its benchmark with a cold and then a warm compilation cache, and a trace.
+Both configs. Plan for about 50–65 minutes: two checkpoint downloads, and each config's checkpoint is
+loaded 4 times (sweep, parity, two benchmarks).
+
+New this time: each E3 benchmark first **warms up** every prompt bucket (32, 64, 128, 200 tokens) at 10
+and 1 denoising steps, so 8 programs compile before any timing starts. It then times the fixture's own
+bucket, and after that the same request forced into each larger bucket (the per-bucket table).
+
+## Before you start (on your desktop)
+
+```bash
+cd ~/projects/pi0.5_fast_jax_interface
+(cd engine && uv run pytest -q -m "not checkpoint" && uv run python -m tools.precheck_tpu)   # CPU only
+bash reference/colab/pack.sh
+```
+The checks should end with `... passed` and sixteen `OK  pi05_...` lines (e0 and e2 at 1 and 10 steps,
+then `e3 bucket=32|64|128|200 num_steps=10`, for each config). Upload `pi05-engine.tar.gz` to
+`MyDrive/pi05_engine/`, replacing the old one. The TPU fixtures from Phase 1 are already in
+`MyDrive/pi05_engine/results/fixtures/<config>/tpu/`.
+
+## Cells
+
+New notebook, **Runtime → Change runtime type → v5e-1 TPU** (E2 was measured on a v5e; another TPU type
+still works, but its numbers can't be compared with E2's).
+
+**Cells 1 and 2:** the same as [Phase 3 / E0](#phase-3--e0-parity-engine) (Drive + code, then the engine environment).
+
+**Cell 3: tests, sweep, parity, benchmarks, trace (50–65 min, keep nothing else running)**
+```python
+!bash engine/colab/run_e3_tpu.sh /content/drive/MyDrive/pi05_engine/results
+```
+Expected, in order:
+- `== TPU tests`: `2 passed`.
+- `== pi05_libero: variant sweep`: three lines, `e2`, `e3`, `e2_repeat`, each
+  `parity PASS (...)  device p50/p99 ...`. Rough expectations: `e2` and `e2_repeat` ~34.2 ms; `e3`
+  roughly 30–31 ms. Then `e2 run-to-run spread: ...` (under ~0.1 ms) and a `wrote ...-e3-sweep.json`
+  line. A `FAIL` means that variant doesn't match openpi; the script carries on, but tell Claude.
+- `== pi05_libero: E3 parity`: `f00 done` … `f31 done`, then `PASS: ...`.
+- `== pi05_libero: E3 benchmark (compilation cache cold ...)`: the usual benchmark lines, then
+  `warmup (compile every program): ... ms` (tens of seconds), `bucket used: 32 tokens`, and one
+  `bucket   32|64|128|200: device p50 ... ms` line per bucket, growing with the bucket.
+- `== pi05_libero: E3 benchmark again (... cache warm)`: the same latencies within noise; the
+  `warmup` line should be far lower than in the cold run (cache loads instead of compiles).
+- The same four steps for `pi05_droid`: `e3` around ~31 ms, `bucket used: 64 tokens`, and the
+  per-bucket table starting at 64.
+- `== pi05_libero: trace E3`: `10 steps: wall ...` (about E3's p50), the top kernels, the `dynamic-slice:` line, then `done`.
+
+## Disconnected?
+
+Re-run cells 1 and 2, then cell 3 with only the configs whose `...-e3-warmcache.json` isn't in
+`MyDrive/pi05_engine/results/phase3/` yet, e.g.
+`!bash engine/colab/run_e3_tpu.sh /content/drive/MyDrive/pi05_engine/results pi05_droid`.
+The trace runs again at the end; that's fine. Checkpoints download again after a runtime reset.
+
+## Bringing results home
+
+Download the new files from `MyDrive/pi05_engine/results/phase3/` (`*-e3-sweep.json`, `*-parity-e3-tpu.json`,
+`*-e3.json`, `*-e3-warmcache.json`, `*-e3-trace-summary.json`, `tpu-tests-e3.log`) into the project's
+`results/phase3/`. Then ask Claude to finish E3 (Task 5: results, defaults, sign-off).
+
+## If something fails (Phase 3 / E3)
+
+- A sweep variant or the E3 parity says `FAIL`: send Claude the output. Don't re-run hoping it passes;
+  the TPU is deterministic run to run.
+- `ValueError: ... would drop real tokens` or `token_mask must be all real tokens first`: a request's
+  prompt didn't fit the bucket logic. Send Claude the output.
+- Anything from Phase 3 / E2's and E0's lists above.
