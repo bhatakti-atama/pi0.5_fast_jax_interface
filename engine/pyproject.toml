@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 tpu = ["jax[tpu]==0.12.1"]
+charts = ["matplotlib"]  # only tools/showcase.py (the README chart)
 
 [tool.uv]
 package = false
