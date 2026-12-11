@@ -50,3 +50,37 @@ def test_render_chart_writes_svg(tmp_path, mode):
     showcase.render_chart(showcase.load_rows(RESULTS), tmp_path / "c.svg", mode=mode)
     text = (tmp_path / "c.svg").read_text()
     assert text.startswith("<?xml") and "E9" in text and "26.8" in text
+
+
+# ---- README and docs ----
+
+import re  # noqa: E402
+
+LINK = re.compile(r"\]\(([^)\s]+)\)|(?:src|href|srcset)=\"([^\"]+)\"")
+
+
+def relative_links(doc: Path) -> list[str]:
+    """Link targets in a markdown file that point into the repo (no scheme, no pure anchor), anchors stripped."""
+    out = []
+    for m in LINK.finditer(doc.read_text()):
+        target = m.group(1) or m.group(2)
+        if re.match(r"^[a-z]+:", target) or target.startswith("#"):
+            continue
+        out.append(target.split("#")[0])
+    return out
+
+
+def test_readme_table_is_generated():
+    readme = (ROOT / "README.md").read_text()
+    block = readme.split("<!-- results-table -->")[1]
+    assert block.strip() == showcase.results_table_md(showcase.load_rows(RESULTS)).strip()
+
+
+@pytest.mark.parametrize("doc", ["README.md", "docs/project-log.md", "results/fixtures/README.md"])
+def test_relative_links_resolve(doc):
+    for target in relative_links(ROOT / doc):
+        assert (ROOT / doc).parent.joinpath(target).exists(), target
+
+
+def test_license_is_mit():
+    assert (ROOT / "LICENSE").read_text().startswith("MIT License")

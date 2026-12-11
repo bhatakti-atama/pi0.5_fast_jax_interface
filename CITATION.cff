@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this engine or its measurements, please cite it as below."
+title: "π0.5 TPU inference engine: openpi's π0.5 at 26.8 ms on a TPU v5e, with openpi's answers"
+authors:
+  - name: "bhatakti-atama"
+repository-code: "https://github.com/bhatakti-atama/pi0.5_fast_jax_interface"
+license: MIT
+version: "0.1.0"
+date-released: "2026-12-11"
+keywords: [pi0.5, openpi, vision-language-action, TPU, JAX, inference, robotics]

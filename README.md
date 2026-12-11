@@ -1,124 +1,149 @@
-# π0.5 TPU inference engine
+# π0.5 on a TPU: 52.7 → 26.8 ms, with openpi's answers
 
-An open-source, low-latency inference engine for Physical Intelligence's π0.5
-vision-language-action model (the JAX version in
-[openpi](https://github.com/Physical-Intelligence/openpi)), targeting Google
-Cloud TPUs at batch size 1: one robot sends one observation and gets one
-action chunk back as fast and as consistently as possible.
+[![tests](https://github.com/bhatakti-atama/pi0.5_fast_jax_interface/actions/workflows/tests.yml/badge.svg)](https://github.com/bhatakti-atama/pi0.5_fast_jax_interface/actions/workflows/tests.yml)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/bhatakti-atama/pi0.5_fast_jax_interface/blob/v0.1.0/colab/reproduce.ipynb)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## Status
+A low-latency inference engine for Physical Intelligence's **π0.5** vision-language-action model
+(the JAX model in [openpi](https://github.com/Physical-Intelligence/openpi)), for one robot asking for one
+action chunk at a time (batch size 1).
 
-| Phase | What | State |
-|---|---|---|
-| 1. Baseline | Measure, profile and record stock openpi π0.5 on an RTX 3080 and a TPU v5e | **done** (2026-12-05) |
-| 2. Pallas lab | Practice kernels: tiled elementwise and tiled matmul (quantized matmul deferred) | **done** (2026-12-07) |
-| 3. Engine | Our own π0.5 inference engine; target ≤ 30 ms p50 on a v5e-1 | in progress: E0 (2026-12-07), E2 (2026-12-08) and E3 (2026-12-10) done; E1 folded into E2; libero at 30.5 ms |
+On a **TPU v5e-1**, it answers in **26.8 ms** (typical, p50) where stock openpi takes **52.7 ms**:
+**1.97× faster**. Every action matches openpi's within openpi's own CPU-vs-TPU rounding noise. No
+quantization and no fewer denoising steps: the same model, doing less wasted work.
 
-Phase 1 results (`pi05_libero`, device time, typical (p50) / worst 1 in 100 (p99)):
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/latency-dark.svg">
+  <img src="docs/assets/latency-light.svg" alt="Device time per inference on a TPU v5e-1 (pi05_libero, p50): openpi 52.7 ms, E0 43.2 ms, E2 34.2 ms, E3 30.5 ms, E9 26.8 ms; target 30 ms.">
+</picture>
 
-| | RTX 3080 | TPU v5e | Ideal on v5e |
+## Results
+
+Device time per inference (10 denoising steps) on a TPU v5e-1, batch size 1, 200 timed runs each.
+p99 = the slowest 1 in 100.
+
+<!-- results-table -->
+| Step | `pi05_libero` p50 / p99 | `pi05_droid` p50 / p99 | Speedup vs openpi (libero) |
 |---|---|---|---|
-| Whole inference | 161.4 / 168.3 ms | 52.7 / 53.1 ms | ~31 ms |
-| Images + prompt (prefix) | 120.6 ms | 36.7 ms | ~23 ms |
-| 10 denoising steps | 40.8 ms | 16.0 ms | ~7.8 ms |
+| openpi (stock, JAX 0.5.3) | 52.70 / 53.08 ms | 52.36 / 52.78 ms | 1.00× |
+| E0 parity engine | 43.15 / 43.37 ms | 43.15 / 43.39 ms | 1.22× |
+| E2 skip empty camera | 34.23 / 34.67 ms | 34.20 / 34.53 ms | 1.54× |
+| E3 prompt buckets | 30.50 / 30.90 ms | 31.21 / 32.05 ms | 1.73× |
+| E9 precomputed adaRMS | 26.79 / 27.05 ms | 27.39 / 27.62 ms | 1.97× |
+<!-- results-table -->
 
-Details, profiles and the gaps Phase 3 should attack: [docs/phase1-baseline.md](docs/phase1-baseline.md).
+- **Same answers at every step.** Each step passes parity on 32 recorded requests per config, on TPU and
+  CPU. Its worst error stays within the noise floor, i.e. how far openpi's own CPU and TPU answers differ.
+  E9 on TPU: 69% / 45% of the floor (libero, max abs / rel L2), 69% / 53% (droid).
+- **Steady.** p99 is within 3% of p50 at every step. For a robot, predictable matters as much as fast.
+- **Honest accounting.** E0 does exactly openpi's math on a newer JAX (0.12.1 vs 0.5.3), and its 9.5 ms
+  most likely comes from that newer compiler, not from this project. The engine's own optimizations (E2, E3,
+  E9) account for 16.4 ms. The ≤ 30 ms target was met at E9.
 
-Phase 2 results (our Pallas kernels vs. XLA, best block per device):
+Every number above is generated from the committed result files in [results/](results/)
+([engine/tools/showcase.py](engine/tools/showcase.py)). Full write-ups: [docs/phase3-results.md](docs/phase3-results.md).
 
-| | RTX 3080 | TPU v5e |
+## How: four lossless steps
+
+| Step | What it removes | Why the answers don't change |
 |---|---|---|
-| Lab 1: elementwise, memory-bound | 77% of peak bandwidth (XLA 72%) | 51% (XLA 50%); mostly a ~0.19 ms fixed per-call cost |
-| Lab 2: prefix matmul, compute-bound | 91% of XLA's speed | 88% of XLA's speed |
-| Lab 2: suffix matmul, memory-bound | 99% of XLA's speed | 112% of XLA's speed |
+| **E0** parity engine | openpi's framework overhead: plain JAX functions, a lean loader, current JAX | Same math, same dtypes at every step, checked stage by stage against openpi |
+| **E2** skip the empty camera | Both configs leave one of 3 camera slots blank, but openpi still encodes it: 256 masked image tokens through SigLIP and all 18 Gemma layers. Also encodes the cameras in one batch | Masked tokens get exactly zero attention weight, so no real token ever read them |
+| **E3** prompt buckets | Prompts are padded to 200 tokens, but libero's are 14–21. The engine trims to the smallest of 32/64/128/200 that fits; each length is compiled once at startup | Padding is masked too; nothing is cut that a real token could see |
+| **E9** precompute adaRMS | Each denoising step read 0.23 GB of adaRMS kernels only to turn the timestep into 37 scale/shift/gate vectors. Those depend only on the timestep, which is the same for every request, so they're computed once per step count | Same functions, same float32 times (0.79999995, not 0.8). The parity numbers are identical to E3's |
 
-The TPU streams extra bytes at an estimated ~700 GB/s (85% of peak), while openpi's denoising step reaches
-~390 GB/s, so the suffix very likely has room to gain without quantization. (The 3080 used here turned out
-to have faulty VRAM; its timings passed output checks, but correctness rests on the TPU.) Details: [docs/phase2-lab.md](docs/phase2-lab.md).
+E1 (an overhead pass) was dropped after a trace showed the newer compiler had already removed its target.
 
-Phase 3 results so far (TPU v5e, device time p50 / p99; parity = worst rel_l2 vs. the noise floor):
+## What's left
 
-| Step | `pi05_libero` | `pi05_droid` | Parity (libero / droid) |
-|---|---|---|---|
-| openpi baseline (JAX 0.5.3) | 52.7 / 53.1 ms | 52.4 / 52.8 ms | reference |
-| E0 parity engine (JAX 0.12.1) | 43.2 / 43.4 ms | 43.2 / 43.4 ms | 48% / 63% of floor: pass |
-| E2 skip config-absent camera slots + batched SigLIP | 34.2 / 34.7 ms | 34.2 / 34.5 ms | 53% / 60% of floor: pass |
-| E3 prompt length buckets (32/64/128/200) | **30.5 / 30.9 ms** | **31.2 / 32.0 ms** | 45% / 53% of floor: pass |
+The engine now runs at about **1.29× its ideal** (an estimate from the chip's peak compute and memory
+bandwidth: ~20.7 ms for this workload).
 
-E0 does the same math as openpi; the 9.5 ms gap most likely comes from the newer compiler, not E0's code.
-E1 was folded into E2 after a trace showed the newer compiler had already removed its main target. E2 cuts
-21% by not computing the camera slot both configs leave empty, and by encoding the cameras in one batch.
-E3 cuts another 9–11% by running each prompt at the shortest of 4 precompiled lengths instead of always
-200 tokens. libero is now 0.5 ms above the 30 ms target; the denoising steps' memory bandwidth is next.
-Details: [docs/phase3-results.md](docs/phase3-results.md). Study guide for everything so far:
-[docs/study-notes.md](docs/study-notes.md).
+**Without changing the answers** (small):
+- **Denoising steps:** the MLP, two thirds of each step, already reads its weights at ~700 GB/s, the
+  practical limit measured on this chip. Getting the rest of the step there is worth ~0.9 ms per inference.
+- **Prefix** (images + prompt, 16.8 ms vs ~13 ms ideal): each prompt token already costs about its
+  arithmetic (~22 µs). Maybe 1–2 ms with a lot of work.
+- **Host:** end to end (numpy in, numpy out) takes 29.8 ms, so ~3 ms per request is preprocessing and
+  transfer on the CPU. That's the largest gap this side of the answers.
+
+**Changing the answers a little** (estimates; each needs a task-level check that the robot still succeeds):
+- 8- or 4-bit weights for the action expert: ~5–7 ms.
+- Fewer denoising steps (10 → 5): ~5 ms.
+- 8-bit prefix on the TPU's int8 units: up to several ms.
+
+Together these could plausibly reach ~12–15 ms. They're deliberately not done yet. The roadmap is in the
+[design spec](docs/superpowers/specs/2026-12-04-pi05-tpu-inference-engine-design.md) §7.
+
+## Reproduce
+
+**On a TPU (the numbers above):** open [colab/reproduce.ipynb](colab/reproduce.ipynb) in Colab (badge
+at the top) with a **TPU v5e-1** runtime and run the cells. It clones this repo and runs E0 → E2 → E3 → E9
+on your TPU, checking each step against openpi's committed answers. Then it prints your numbers next to
+the committed ones. It needs no openpi install and no files of yours. It takes ~15 min to install, then
+~10–15 min per config (the first run downloads openpi's ~12 GB checkpoint). Colab's free tier may not offer
+a v5e-1; on another TPU type, compare the speedups within your run, not the milliseconds.
+
+**On any machine (CPU only):**
+```bash
+uv sync --project engine
+cd engine
+uv run pytest -m "not checkpoint" -q        # ~75 s: a tiny random-weight model, no download
+uv run python -m tools.precheck_tpu          # compiles the real model's TPU programs from shapes alone
+uv run python -m bench.parity --config pi05_libero --variant e9 \
+    --fixtures ../results/fixtures/pi05_libero/cpu \
+    --floor ../results/phase1/noise-floor-pi05_libero-cpu-vs-tpu.json --label my-cpu
+                                             # parity on the real checkpoint: ~12 GB download, ~10 GB RAM
+```
+
+## Use it
+
+```python
+import numpy as np
+from models.pi05.engine import Pi05Engine   # run from engine/ (see the runnable example below)
+
+engine = Pi05Engine.load("pi05_libero")   # downloads openpi's checkpoint on first use
+engine.warmup()                           # compiles every prompt length once (~25 s on a v5e)
+noise = np.random.default_rng().standard_normal((10, 32)).astype(np.float32)
+actions = engine.infer(obs, noise)        # obs: openpi's LIBERO observation dict (images, state, prompt)
+                                          # → robot actions [10, 7]; noise: a fresh draw per call
+```
+
+A runnable version, using a recorded LIBERO frame: `cd engine && uv run python -m examples.run_engine`
+([engine/examples/run_engine.py](engine/examples/run_engine.py)). Configs: `pi05_libero`, `pi05_droid`.
+Run it on a TPU: on a CPU it works, but each call takes ~3 s.
+
+## Repo map
+
+| Path | What's there |
+|---|---|
+| [engine/](engine/) | The engine (JAX 0.12.1, never imports openpi), its benchmarks (`bench/`), tools and tests |
+| [reference/](reference/) | Stock openpi baseline: benchmark, traces, fixture and noise-floor makers |
+| [lab/](lab/) | Phase 2 Pallas kernel lab (elementwise and matmul kernels, GPU and TPU) |
+| [results/](results/) | Every measurement as JSON with its metadata, plus the parity fixtures |
+| [colab/](colab/) | The reproduction notebook |
 
 ## Docs
 
-| Doc | What it's for |
+| Doc | For |
 |---|---|
-| [docs/primer.md](docs/primer.md) | Start here: the model, the hardware, the tools, a glossary |
-| [docs/study-notes.md](docs/study-notes.md) | Study guide: everything built and measured so far, step by step, with self-check questions |
-| [docs/phase1-baseline.md](docs/phase1-baseline.md) | Phase 1 results: latency, traces, noise floor, the 3 largest gaps |
-| [docs/phase2-lab.md](docs/phase2-lab.md) | Phase 2 results: Pallas kernels on the 3080 and v5e, and what they mean for Phase 3 |
-| [docs/phase3-results.md](docs/phase3-results.md) | Phase 3 results: each engine step's latency and parity vs. openpi and the ideal |
-| [Design spec](docs/superpowers/specs/2026-12-04-pi05-tpu-inference-engine-design.md) | Goals, bottlenecks (B1–B8), phases, Phase 3 roadmap (E0–E8) |
-| [Phase 1 plan](docs/superpowers/plans/2026-12-04-phase1-baseline.md) | The task-by-task plan, plus as-built notes |
-| [Phase 2 plan](docs/superpowers/plans/2026-12-06-phase2-pallas-lab.md) | The task-by-task plan, plus as-built notes |
-| [Phase 3 / E0 plan](docs/superpowers/plans/2026-12-07-phase3-e0-parity-engine.md) | The task-by-task plan, plus as-built notes |
-| [Phase 3 / E2 plan](docs/superpowers/plans/2026-12-07-phase3-e2-skip-absent-slots.md) | The task-by-task plan, plus as-built notes |
-| [Phase 3 / E3 plan](docs/superpowers/plans/2026-12-08-phase3-e3-prompt-buckets.md) | The task-by-task plan, plus as-built notes |
-| [docs/colab-tpu-runbook.md](docs/colab-tpu-runbook.md) | Copy-paste Colab cells to rerun Phase 1, Phase 2 or Phase 3 (E0, E2, E3) on a TPU |
+| [docs/primer.md](docs/primer.md) | The model, the hardware (TPU, memory bandwidth), JAX/XLA/Pallas, a glossary |
+| [docs/study-notes.md](docs/study-notes.md) | The whole project as a study guide, with self-check questions |
+| [docs/phase3-results.md](docs/phase3-results.md) | Each engine step: latency, parity, traces, lessons |
+| [docs/phase1-baseline.md](docs/phase1-baseline.md) · [docs/phase2-lab.md](docs/phase2-lab.md) | The openpi baseline · the Pallas kernel lab |
+| [Design spec](docs/superpowers/specs/2026-12-04-pi05-tpu-inference-engine-design.md) | Goals, bottlenecks, roadmap, decisions |
+| [docs/project-log.md](docs/project-log.md) | The phase-by-phase log and per-phase setup (the old README) |
+| [docs/colab-tpu-runbook.md](docs/colab-tpu-runbook.md) | The working Colab runbook for every phase |
 
-## Setup (Phase 1: stock openpi)
+## Licenses and data
 
-```bash
-git clone --recurse-submodules https://github.com/Physical-Intelligence/openpi third_party/openpi
-git -C third_party/openpi checkout 215abfb217dbac7d5f1273282331b9b1866c0479
-git -C third_party/openpi submodule update --init --recursive
-cd third_party/openpi && GIT_LFS_SKIP_SMUDGE=1 uv sync && GIT_LFS_SKIP_SMUDGE=1 uv pip install -e . && cd -
+- **Code:** [MIT](LICENSE).
+- **Model weights** aren't in this repo. The engine downloads openpi's public checkpoints, which come with
+  openpi's terms (Apache-2.0) and Gemma's terms for the PaliGemma-based weights.
+- **Parity fixtures** ([results/fixtures/](results/fixtures/README.md)): 32 frames from the LIBERO dataset
+  (CC-BY 4.0; Liu et al., *LIBERO*, arXiv:2306.03310) and openpi's outputs for them.
 
-# check it works
-uv run --project third_party/openpi pytest reference/tests/test_env.py -v
-```
+## Citation
 
-## Setup (Phase 2: Pallas lab)
-
-The lab has its own environment on current JAX (0.12.1), separate from openpi's.
-
-```bash
-uv sync --project lab --extra cuda12
-cd lab && uv run pytest -v               # CPU only by default: interpret-mode tests + TPU compile checks
-uv run python -m tools.precheck_tpu      # compiles every TPU sweep config for a TPU, before a Colab run
-```
-
-**Where things run:** correctness and compile checks run locally on the CPU (no GPU, no TPU needed:
-JAX can compile TPU kernels for a TPU without one). Real-TPU correctness and all timing run on Colab.
-The project's RTX 3080 has faulty VRAM, so the lab never touches it unless you set `LAB_USE_GPU=1`.
-
-Run every Phase 1 script from the project root: results are written to `results/` relative to the current folder.
-
-## Setup (Phase 3: the engine)
-
-The engine has its own environment on JAX 0.12.1 and never imports openpi. It reads openpi's checkpoints
-from `~/.cache/openpi` (downloading them on first use).
-
-```bash
-uv sync --project engine
-cd engine && uv run pytest -m "not checkpoint" -v   # fast: tiny random-weight model, CPU only
-# also the real-checkpoint parity tests (minutes, ~10 GB RAM). The memory cap makes an out-of-memory
-# kill hit only this command, never your editor:
-systemd-run --user --scope -p MemoryMax=14G -p MemorySwapMax=4G uv run pytest -v
-```
-
-## Troubleshooting
-
-- **`401 Invalid Credentials` while downloading a checkpoint:** a stale gcloud login. `reference/openpi_runner.py`
-  already downloads anonymously; use it rather than calling openpi's download directly.
-- **Out of memory loading a checkpoint on a 10 GB GPU:** the checkpoints are float32. Load through
-  `openpi_runner.load_policy`, which casts to bf16 on the CPU first.
-- **Results from two runs on the same GPU differ slightly:** see the noise floor in
-  `docs/phase1-baseline.md`. On this project's RTX 3080 part of it is likely faulty VRAM (confirmed by
-  `memtest_vulkan`, 2026-12-07): treat that card's results as timing-only.
-- **Colab problems** (download refused, `labmaze` build failure, `busy 0.0 ms` in the trace summary): see
-  "If something fails" in the [runbook](docs/colab-tpu-runbook.md).
+See [CITATION.cff](CITATION.cff). Built on [openpi](https://github.com/Physical-Intelligence/openpi) by
+Physical Intelligence, and measured on Google Colab TPUs.
