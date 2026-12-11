@@ -1,9 +1,12 @@
 # Colab TPU runbook
 
-Three parts: [Phase 1](#phase-1--stock-openpi-baseline) (stock openpi baseline),
+Seven parts: [Phase 1](#phase-1--stock-openpi-baseline) (stock openpi baseline),
 [Phase 2](#phase-2--pallas-lab) (the Pallas lab kernels), [Phase 3 / E0](#phase-3--e0-parity-engine)
-(our engine), [Phase 3 / E0 trace](#phase-3--e0-trace-before-e1) (a profile of E0 before E1) and
-[Phase 3 / E2](#phase-3--e2-skip-config-absent-slots) (skip config-absent camera slots). All use the same tarball and Drive folder.
+(our engine), [Phase 3 / E0 trace](#phase-3--e0-trace-before-e1) (a profile of E0 before E1),
+[Phase 3 / E2](#phase-3--e2-skip-config-absent-slots) (skip config-absent camera slots),
+[Phase 3 / E3](#phase-3--e3-prompt-length-buckets) (prompt length buckets) and
+[Phase 3 / E9](#phase-3--e9-precomputed-adarms-modulation) (precomputed adaRMS modulation). All use the
+same tarball and Drive folder.
 
 # Phase 1 — stock openpi baseline
 
