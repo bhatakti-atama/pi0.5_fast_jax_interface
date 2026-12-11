@@ -1,3 +1,6 @@
+import gzip
+import json
+
 import pytest
 
 from bench import step_breakdown
@@ -132,3 +135,37 @@ def test_byte_budget_pi05_libero():
     assert b["adarms"] == 233_011_200  # layers 226_492_416 + 221_184, final 6_291_456 + 6_144
     assert b["kv_cache"] == 10_027_008
     assert b["total"] == 865_892_352
+
+
+def _write_inputs(tmp_path, config="pi05_libero"):
+    trace = tmp_path / "t.trace.json.gz"
+    with gzip.open(trace, "wt") as f:
+        json.dump({"traceEvents": _trace(_base_ops())}, f)
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({
+        "metadata": {"device_kind": "TPU v5 lite", "project_commit": "abc", "config": config, "label": "x"},
+        "results": {"num_steps_10": {"wall_ms_per_call": 1.0}, "num_steps_1": {"wall_ms_per_call": 0.4}},
+    }))
+    return trace, summary
+
+
+def test_run_writes_result_with_source_metadata(tmp_path):
+    trace, summary = _write_inputs(tmp_path)
+    path = step_breakdown.run(trace, summary, config="pi05_libero", prefix_len=544, num_steps=3, results_root=tmp_path)
+    data = json.loads(path.read_text())
+    assert path.name == "tpu-v5-lite-pi05_libero-e3-step-breakdown.json"
+    meta = data["metadata"]
+    assert meta["project_commit"] == "abc" and meta["label"] == "e3-step-breakdown"
+    assert "source_trace" in meta and "analysis_commit" in meta
+    r = data["results"]
+    assert set(r) == {"step", "budget", "budget_ratio", "ideal_ms_per_step", "practical_ms_per_step", "cross_check"}
+    assert r["cross_check"]["trace_ms_per_step_from_split"] == pytest.approx(0.6 / 9)
+    assert r["budget_ratio"] == pytest.approx(0.007e6 / 865_892_352)
+    assert r["ideal_ms_per_step"] == pytest.approx(865_892_352 / 819e9 * 1e3)
+    assert r["practical_ms_per_step"] == pytest.approx(865_892_352 / 700e9 * 1e3)
+
+
+def test_run_rejects_a_summary_for_another_config(tmp_path):
+    trace, summary = _write_inputs(tmp_path, config="pi05_droid")
+    with pytest.raises(ValueError, match="pi05_droid"):
+        step_breakdown.run(trace, summary, config="pi05_libero", prefix_len=544, num_steps=3, results_root=tmp_path)

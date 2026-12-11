@@ -1,0 +1,254 @@
+{
+  "metadata": {
+    "device_kind": "TPU v5 lite",
+    "platform": "tpu",
+    "jax_version": "0.12.1",
+    "jaxlib_version": "0.12.1",
+    "openpi_commit": "unknown",
+    "project_commit": "687070dc388652bfa929491098b3a2c222ccadaf",
+    "xla_flags": "",
+    "libtpu_init_args": " --xla_tpu_use_enhanced_launch_barrier=true",
+    "date_utc": "2026-12-10T11:09:38+00:00",
+    "config": "pi05_libero",
+    "label": "e3-step-breakdown",
+    "variant": "e3",
+    "source_trace": "results/phase3/traces/tpu-v5-lite-pi05_libero-e3-trace-summary-10step/plugins/profile/2026_12_10_11_09_32/66f53147d1c0.trace.json.gz",
+    "analysis_commit": "375feca6f4a79e2d1970c77167f0db19793b77db",
+    "analysis_date_utc": "2026-12-11T04:45:41+00:00"
+  },
+  "results": {
+    "step": {
+      "n_steps": 50,
+      "ops_per_step": 432.0,
+      "ms_per_step": 1.3659581992200065,
+      "mb_per_step": 901.832472,
+      "gb_per_s": 660.2196703493322,
+      "ops_without_bytes": 0.0,
+      "rows": [
+        {
+          "source": "gemma.py:114",
+          "category": "convolution fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.4285444428800001,
+          "mb_per_step": 304.755624,
+          "gflop_per_step": 3.03372288,
+          "gb_per_s": 711.1412341551164,
+          "pct_of_step_time": 31.373174019871826,
+          "example": "%fusion.551 = bf16[1,10,1024]{2,1,0:T(8,128)(2,1)S(1)} fusion(bf16[1,10,1024]{2,1,0:T(8,128)(2,1)S(1)} %get-tuple-element.2007, bf16[18,4096,1024]{2,1,0:T(8,128)(2,1)} %get-tuple-element.2227, s32[]{:T(128)S(6)} %copy.56, bf16[10,4096]{1,0:T(8,128)(2,1)S(1)} %fusion.550, bf16[18,2,1024,4096]{3,2,1,0"
+        },
+        {
+          "source": "gemma.py:59",
+          "category": "loop fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.3576320320599999,
+          "mb_per_step": 226.750536,
+          "gflop_per_step": 0.509497344,
+          "gb_per_s": 634.0330721884501,
+          "pct_of_step_time": 26.181769856809378,
+          "example": "%fusion.541 = (bf16[3072]{0:T(1024)(128)(2,1)S(1)}, bf16[3072]{0:T(1024)(128)(2,1)S(1)}) fusion(bf16[18,1024,3072]{2,1,0:T(8,128)(2,1)} %get-tuple-element.2229, s32[]{:T(128)S(6)} %copy.56, bf16[1024]{0:T(1024)(128)(2,1)S(1)} %reduce.209, bf16[18,1024,3072]{2,1,0:T(8,128)(2,1)} %get-tuple-element.22"
+        },
+        {
+          "source": "gemma.py:113",
+          "category": "convolution fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.2254539849599999,
+          "mb_per_step": 152.986464,
+          "gflop_per_step": 1.51087104,
+          "gb_per_s": 678.5706805188779,
+          "pct_of_step_time": 16.505189184320525,
+          "example": "%fusion.550 = bf16[10,4096]{1,0:T(8,128)(2,1)S(1)} fusion(bf16[18,2,1024,4096]{3,2,1,0:T(8,128)(2,1)} %get-tuple-element.2225, s32[]{:T(128)S(6)} %copy.56, s32[]{:T(128)S(6)} %add.949, bf16[1,10,1024]{2,1,0:T(8,128)(2,1)S(1)} %get-tuple-element.2007, f32[1024]{0:T(1024)S(1)} %bitcast.627, f32[1024]{"
+        },
+        {
+          "source": "gemma.py:106",
+          "category": "convolution fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.13756041627999993,
+          "mb_per_step": 84.580632,
+          "gflop_per_step": 1.177691184,
+          "gb_per_s": 614.8617043135342,
+          "pct_of_step_time": 10.070616828432241,
+          "example": "%fusion.549 = (f32[10]{0:T(128)S(1)}, bf16[1,10,1024]{2,1,0:T(8,128)(2,1)S(1)}) fusion(bf16[1,10,1024]{2,1,0:T(8,128)(2,1)S(1)} %get-tuple-element.2202, bf16[1024]{0:T(1024)(128)(2,1)S(1)} %get-tuple-element.1994, bf16[18,8,256,1024]{3,2,1,0:T(8,128)(2,1)} %get-tuple-element.2230, s32[]{:T(128)S(6)}"
+        },
+        {
+          "source": "gemma.py:85",
+          "category": "convolution fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.12233638318000017,
+          "mb_per_step": 76.75164,
+          "gflop_per_step": 0.75589632,
+          "gb_per_s": 627.3819611543619,
+          "pct_of_step_time": 8.956085424126233,
+          "example": "%fusion.543 = bf16[1,10,8,256]{3,1,2,0:T(8,128)(2,1)S(1)} fusion(bf16[18,8,1024,256]{3,2,1,0:T(8,128)(2,1)} %get-tuple-element.2231, s32[]{:T(128)S(6)} %copy.56, bf16[1,10,1024]{2,1,0:T(8,128)(2,1)S(1)} %get-tuple-element.2202, f32[1024]{0:T(1024)S(1)} %bitcast.632, f32[1024]{0:T(1024)S(1)} %bitcast"
+        },
+        {
+          "source": "gemma.py:86",
+          "category": "convolution fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.03979434805999997,
+          "mb_per_step": 19.575576,
+          "gflop_per_step": 0.18966528,
+          "gb_per_s": 491.9184998453777,
+          "pct_of_step_time": 2.9132917890696404,
+          "example": "%fusion.545 = bf16[2,1,10,1,256]{4,2,0,1,3:T(8,128)(2,1)S(1)} fusion(bf16[1,10,1024]{2,1,0:T(8,128)(2,1)S(1)} %get-tuple-element.2202, f32[1024]{0:T(1024)S(1)} %bitcast.631, f32[1024]{0:T(1024)S(1)} %bitcast.633, f32[10]{0:T(128)S(1)} %add_rsqrt_fusion.16, bf16[18,2,1,1024,256]{4,3,1,2,0:T(8,128)(2,"
+        },
+        {
+          "source": "gemma.py:60",
+          "category": "loop fusion",
+          "count_per_step": 72.0,
+          "ms_per_step": 0.01915752686000025,
+          "mb_per_step": 1.25352,
+          "gflop_per_step": 0.000626688,
+          "gb_per_s": 65.43224546469375,
+          "pct_of_step_time": 1.4024972997665404,
+          "example": "%add_bitcast_fusion.4 = bf16[1,1,3072]{2,1,0:T(2,128)(2,1)S(1)} fusion(bf16[18,3072]{1,0:T(8,128)(2,1)} %get-tuple-element.2223, s32[]{:T(128)S(6)} %copy.56, bf16[3072]{0:T(1024)(128)(2,1)S(1)} %get-tuple-element.1993), kind=kLoop, calls=%fused_computation.301.clone.1"
+        },
+        {
+          "source": "gemma.py:102",
+          "category": "convolution fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.008100566560000026,
+          "mb_per_step": 9.049716,
+          "gflop_per_step": 0.427576032,
+          "gb_per_s": 1117.1707476223703,
+          "pct_of_step_time": 0.5930318046793551,
+          "example": "%fusion.547 = (f32[8,10]{1,0:T(8,128)S(1)}, f32[1,1,8,10,554]{4,3,2,1,0:T(8,128)S(1)}) fusion(bf16[10,8,128]{2,0,1:T(8,128)(2,1)S(1)} %get-tuple-element.1999, bf16[10,8,128]{2,0,1:T(8,128)(2,1)S(1)} %get-tuple-element.2000, bf16[1,10,1,128]{3,1,2,0:T(8,128)(2,1)S(1)} %get-tuple-element.2002, bf16[1,"
+        },
+        {
+          "source": "gemma.py:74",
+          "category": "loop fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.006386558859999984,
+          "mb_per_step": 0.000792,
+          "gflop_per_step": 7.2e-07,
+          "gb_per_s": 0.12401044402180643,
+          "pct_of_step_time": 0.46755155931176057,
+          "example": "%add_convert_fusion.13 = f32[10]{0:T(128)S(1)} fusion(s32[]{:T(128)} %get-tuple-element.2236), kind=kLoop, calls=%fused_computation.327.clone.1"
+        },
+        {
+          "source": "gemma.py:61",
+          "category": "loop fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.004320714459999951,
+          "mb_per_step": 0.36936,
+          "gflop_per_step": 0.00055278,
+          "gb_per_s": 85.4858619840396,
+          "pct_of_step_time": 0.31631381271163195,
+          "example": "%fusion.542 = f32[10]{0:T(128)S(1)} fusion(bf16[1,10,1024]{2,1,0:T(8,128)(2,1)S(1)} %get-tuple-element.2202), kind=kLoop, calls=%fused_computation.269.clone.1"
+        },
+        {
+          "source": "gemma.py:104",
+          "category": "loop fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.004271978199999982,
+          "mb_per_step": 3.20256,
+          "gflop_per_step": 0.00159408,
+          "gb_per_s": 749.6667468949195,
+          "pct_of_step_time": 0.31274589533115876,
+          "example": "%fusion.548 = f32[8,10]{1,0:T(8,128)S(1)} fusion(f32[1,1,8,10,554]{4,3,2,1,0:T(8,128)S(1)} %get-tuple-element.2004, f32[8,10]{1,0:T(8,128)S(1)} %get-tuple-element.2005), kind=kLoop, calls=%fused_computation.237.clone.1"
+        },
+        {
+          "source": "?",
+          "category": "loop fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.0034811516399999715,
+          "mb_per_step": 0.194256,
+          "gflop_per_step": 0.00025344,
+          "gb_per_s": 55.8022229677997,
+          "pct_of_step_time": 0.25485052485411264,
+          "example": "%fusion.546 = (bf16[1,10,1,128]{3,1,2,0:T(8,128)(2,1)S(1)}, bf16[1,10,1,128]{3,1,2,0:T(8,128)(2,1)S(1)}) fusion(f32[128]{0:T(128)S(1)} %multiply_power_fusion.5, f32[10]{0:T(128)S(1)} %add_convert_fusion.13, bf16[1,10,1,256]{3,1,2,0:T(8,128)(2,1)S(1)} %get-tuple-element.2001), kind=kLoop, calls=%fuse"
+        },
+        {
+          "source": "gemma.py:76",
+          "category": "loop fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.003396353939999953,
+          "mb_per_step": 0.194256,
+          "gflop_per_step": 2.304e-05,
+          "gb_per_s": 57.19545236795983,
+          "pct_of_step_time": 0.2486425969652182,
+          "example": "%divide_cosine_fusion.7 = (f32[10,128]{1,0:T(8,128)S(1)}, f32[10,128]{1,0:T(8,128)S(1)}) fusion(f32[128]{0:T(128)S(1)} %multiply_power_fusion.5, f32[10]{0:T(128)S(1)} %add_convert_fusion.13), kind=kLoop, calls=%fused_computation.303.clone.1"
+        },
+        {
+          "source": "gemma.py:166",
+          "category": "loop fusion",
+          "count_per_step": 36.0,
+          "ms_per_step": 0.0031215895799999514,
+          "mb_per_step": 20.05416,
+          "gflop_per_step": 0.0,
+          "gb_per_s": 6424.342305755747,
+          "pct_of_step_time": 0.22852746019478862,
+          "example": "%dynamic-slice_bitcast_fusion.27 = bf16[1,544,1,256]{3,1,2,0:T(8,128)(2,1)S(1)} fusion(bf16[18,1,544,1,256]{4,2,3,1,0:T(8,128)(2,1)S(1)} %get-tuple-element.2233, s32[]{:T(128)S(6)} %copy.56), kind=kLoop, calls=%fused_computation.248.clone.1"
+        },
+        {
+          "source": "gemma.py:62",
+          "category": "loop fusion",
+          "count_per_step": 36.0,
+          "ms_per_step": 0.0007464147199999992,
+          "mb_per_step": 0.00288,
+          "gflop_per_step": 7.2e-07,
+          "gb_per_s": 3.8584448066619093,
+          "pct_of_step_time": 0.05464403818698253,
+          "example": "%add_rsqrt_fusion.16 = f32[10]{0:T(128)S(1)} fusion(f32[10]{0:T(128)S(1)} %fusion.542), kind=kLoop, calls=%fused_computation.330.clone.1"
+        },
+        {
+          "source": "gemma.py:78",
+          "category": "loop fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.0006716790600000033,
+          "mb_per_step": 1.65888,
+          "gflop_per_step": 0.0018432,
+          "gb_per_s": 2469.7509551659864,
+          "pct_of_step_time": 0.04917273898890519,
+          "example": "%fusion.544 = (bf16[10,8,128]{2,0,1:T(8,128)(2,1)S(1)}, bf16[10,8,128]{2,0,1:T(8,128)(2,1)S(1)}) fusion(f32[10,128]{1,0:T(8,128)S(1)} %get-tuple-element.1995, f32[10,128]{1,0:T(8,128)S(1)} %get-tuple-element.1996, bf16[1,10,8,256]{3,1,2,0:T(8,128)(2,1)S(1)} %fusion.543), kind=kLoop, calls=%fused_com"
+        },
+        {
+          "source": "gemma.py:59",
+          "category": "reduce",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.0005515631600000003,
+          "mb_per_step": 0.073764,
+          "gflop_per_step": 0.0,
+          "gb_per_s": 133.73627056600367,
+          "pct_of_step_time": 0.04037921221271306,
+          "example": "%reduce.209 = bf16[1024]{0:T(1024)(128)(2,1)S(1)} reduce(bf16[1,1024]{1,0:T(2,128)(2,1)S(1)} %get-tuple-element.2234, bf16[]{:T(256)} %constant.1215..sunk2), dimensions={0}, to_apply=%get-tuple-element.1114.reduce_sub_computation"
+        },
+        {
+          "source": "gemma.py:73",
+          "category": "loop fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.00029669984000000243,
+          "mb_per_step": 0.009216,
+          "gflop_per_step": 2.304e-06,
+          "gb_per_s": 31.06169521358665,
+          "pct_of_step_time": 0.021721004359388518,
+          "example": "%multiply_power_fusion.5 = f32[128]{0:T(128)S(1)} fusion(), kind=kLoop, calls=%fused_computation.329.clone.1"
+        },
+        {
+          "source": "gemma.py:86",
+          "category": "loop fusion",
+          "count_per_step": 18.0,
+          "ms_per_step": 0.00013379492000000076,
+          "mb_per_step": 0.36864,
+          "gflop_per_step": 0.0,
+          "gb_per_s": 2755.2615600054014,
+          "pct_of_step_time": 0.009794949807131782,
+          "example": "%slice_bitcast_fusion.8 = (bf16[1,10,1,256]{3,1,2,0:T(8,128)(2,1)S(1)}, bf16[1,10,1,256]{3,1,2,0:T(8,128)(2,1)S(1)}) fusion(bf16[2,1,10,1,256]{4,2,0,1,3:T(8,128)(2,1)S(1)} %fusion.545), kind=kLoop, calls=%fused_computation.315.clone.1"
+        }
+      ]
+    },
+    "budget": {
+      "attention": 169869312,
+      "mlp": 452984832,
+      "adarms": 233011200,
+      "kv_cache": 10027008,
+      "total": 865892352
+    },
+    "budget_ratio": 1.0415064527559195,
+    "ideal_ms_per_step": 1.0572556190476192,
+    "practical_ms_per_step": 1.2369890742857144,
+    "cross_check": {
+      "trace_ms_per_step_from_split": 1.3717704431111106,
+      "prefix_len": 544
+    }
+  }
+}

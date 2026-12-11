@@ -22,10 +22,16 @@ of HBM bytes read + written, not a hardware counter), `model_flops`, `hlo_catego
 
 from __future__ import annotations
 
+import argparse
+import datetime as _dt
+import json
 from collections import defaultdict
+from pathlib import Path
 
 import models.pi05  # noqa: F401  (puts reference/ on sys.path)
-from trace_summary import _exclusive_durations
+from benchlib import _PROJECT_ROOT, _git_commit, result_path, write_result
+from models.pi05.config import get_config
+from trace_summary import _exclusive_durations, load_trace_events
 
 # A control-flow op's bytes_accessed counts its whole body, whose ops are counted one by one
 # already. Adding it too would count the same bytes twice.
@@ -176,3 +182,81 @@ def byte_budget(cfg, prefix_len: int) -> dict[str, int]:
     budget = {k: v * _BF16 for k, v in budget.items()}
     budget["total"] = sum(budget.values())
     return budget
+
+
+PEAK_GB_S = 819.0  # v5e HBM peak (primer §2.4)
+PRACTICAL_GB_S = 700.0  # what Phase 2's streaming kernels reached on the same chip
+
+
+def _relative(path: Path) -> str:
+    try:
+        return str(Path(path).resolve().relative_to(_PROJECT_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def run(trace: Path, summary_json: Path, *, config: str, prefix_len: int, num_steps: int = 10,
+        label: str = "e3-step-breakdown", results_root: Path, top: int = 25) -> Path:
+    """Table one trace's denoising step, compare it with the byte budget, write one result file.
+
+    `summary_json` is the trace_engine result recorded with the trace. Its metadata (device,
+    JAX version, commit and flags of the run that made the trace) becomes this file's metadata,
+    because that's the run these numbers describe. Its 10-step and 1-step wall times give an
+    independent per-step time to check the table against (benchmark rule 6's split).
+    """
+    summary = json.loads(Path(summary_json).read_text())
+    meta = summary["metadata"]
+    if meta.get("config") != config:
+        raise ValueError(f"the summary is for {meta.get('config')!r}, not {config!r}")
+
+    modules, ops = device_rows(load_trace_events(Path(trace)))
+    table = step_table(ops, step_windows(modules, ops, num_steps))
+    budget = byte_budget(get_config(config), prefix_len)
+    s10 = summary["results"]["num_steps_10"]["wall_ms_per_call"]
+    s1 = summary["results"]["num_steps_1"]["wall_ms_per_call"]
+    results = {
+        "step": {**table, "rows": table["rows"][:top]},
+        "budget": budget,
+        "budget_ratio": table["mb_per_step"] * 1e6 / budget["total"],
+        "ideal_ms_per_step": budget["total"] / (PEAK_GB_S * 1e9) * 1e3,
+        "practical_ms_per_step": budget["total"] / (PRACTICAL_GB_S * 1e9) * 1e3,
+        "cross_check": {"trace_ms_per_step_from_split": (s10 - s1) / 9, "prefix_len": prefix_len},
+    }
+    metadata = {
+        **meta,
+        "label": label,
+        "source_trace": _relative(trace),
+        "analysis_commit": _git_commit(_PROJECT_ROOT),
+        "analysis_date_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+    }
+    path = write_result(result_path("phase3", meta["device_kind"], config, label, root=results_root), results, metadata)
+
+    t = table
+    print(f"step: {t['ms_per_step']:.3f} ms (trace split {results['cross_check']['trace_ms_per_step_from_split']:.3f})  "
+          f"{t['mb_per_step']:.1f} MB  {t['gb_per_s']:.0f} GB/s  ops {t['ops_per_step']:.0f}  x{t['n_steps']} steps")
+    print(f"budget: {budget['total'] / 1e6:.1f} MB (measured/budget {results['budget_ratio']:.3f})  "
+          f"ideal {results['ideal_ms_per_step']:.3f} ms at {PEAK_GB_S:.0f} GB/s, "
+          f"{results['practical_ms_per_step']:.3f} ms at {PRACTICAL_GB_S:.0f} GB/s")
+    for r in t["rows"][:top]:
+        gbs = f"{r['gb_per_s']:6.0f}" if r["gb_per_s"] is not None else "     -"
+        print(f"  {r['ms_per_step']:.4f} ms  {r['mb_per_step']:8.2f} MB  {gbs} GB/s  x{r['count_per_step']:4.0f}  "
+              f"{r['source']}  ({r['category']})")
+    print(f"wrote {path}")
+    return path
+
+
+def main(argv: list[str] | None = None, results_root: Path = Path("../results")) -> Path:
+    p = argparse.ArgumentParser()
+    p.add_argument("--trace", required=True, type=Path, help="the 10-step *.trace.json.gz")
+    p.add_argument("--summary", required=True, type=Path, help="trace_engine's result JSON for the same run")
+    p.add_argument("--config", default="pi05_libero")
+    p.add_argument("--prefix-len", required=True, type=int, help="prefix tokens: image tokens + prompt bucket")
+    p.add_argument("--num-steps", type=int, default=10)
+    p.add_argument("--label", default="e3-step-breakdown")
+    a = p.parse_args(argv)
+    return run(a.trace, a.summary, config=a.config, prefix_len=a.prefix_len, num_steps=a.num_steps,
+               label=a.label, results_root=results_root)
+
+
+if __name__ == "__main__":
+    main()
