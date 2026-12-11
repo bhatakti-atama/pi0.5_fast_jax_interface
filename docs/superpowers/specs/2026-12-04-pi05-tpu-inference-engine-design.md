@@ -97,7 +97,7 @@ Shapes for the checkpoints we'll use:
 | Stage | Work | Bound by | 3080 ideal | v5e ideal | v6e ideal |
 |---|---|---|---|---|---|
 | Prefix | ~4.5 TFLOP, ~4.8 GB weights | compute | ~76 ms | ~23 ms | ~5 ms |
-| Suffix ×10 | ~0.62 GB weights per step → 6.4 GB | memory bandwidth | ~8 ms | ~8 ms | ~4 ms |
+| Suffix ×10 | ~0.62 GB weights per step → 6.4 GB (**2026-12-11: ~0.87 GB with the adaRMS kernels; 0.90 GB measured**) | memory bandwidth | ~8 ms | ~8 ms | ~4 ms |
 | Overheads | op launches, loop control, host↔device copies, preprocessing | latency | ? | ? | ? |
 
 Measured in Phase 1 (stock openpi, `pi05_libero`, device p50; details in
@@ -115,7 +115,7 @@ Measured in Phase 1 (stock openpi, `pi05_libero`, device p50; details in
 |---|---|---|---|
 | B1 | Blank camera slots still run through SigLIP and add 256 prefix tokens each (both shipped π0.5 fine-tunes have one) | wasted compute (~25% of prefix FLOPs) | compile the camera count statically and skip blank slots |
 | B2 | Prompt always padded to 200 tokens | wasted compute | length buckets (e.g. 48/96/200), each precompiled |
-| B3 | Action expert re-reads ~0.62 GB of bf16 weights on every one of 10 steps, for only 10–50 tokens | memory bandwidth | weight-only INT8/INT4 (W8A16/W4A16) |
+| B3 | Action expert re-reads ~0.62 GB of bf16 weights on every one of 10 steps, for only 10–50 tokens (2026-12-11: ~0.87 GB; 0.23 GB of it is adaRMS kernels whose output depends only on the timestep) | memory bandwidth | weight-only INT8/INT4 (W8A16/W4A16) |
 | B4 | 10 sequential denoising steps | latency, serial | fewer steps (lossy; must pass task check); fixed-trip loop to cut loop overhead |
 | B5 | `while_loop` with a data-dependent float condition: trip count unknown at compile time | overhead, blocks unrolling | fixed 10-step `fori_loop`/`scan`, optionally unrolled |
 | B6 | Prefix is compute-bound on bf16 MXUs | compute | INT8 activations + weights (W8A8) on v5e/v6e int8 MXUs (~2× peak); highest accuracy risk |

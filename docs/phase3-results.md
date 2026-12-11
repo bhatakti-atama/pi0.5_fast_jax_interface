@@ -431,7 +431,14 @@ E3's work (SigLIP on 2 images = 512 tokens, Gemma on 544 tokens, the same 10 ste
 The prefix is now close to its ideal and already very efficient per token. The steps have the largest gap
 in absolute terms (~6 ms) and relative terms (1.77×).
 
+> **Correction (2026-12-11):** the 0.62 GB per step above leaves out the action expert's adaRMS kernels.
+> A step must read ~0.87 GB, and the trace shows it moving 0.90 GB at ~660 GB/s. The steps' ideal is
+> ~10.6 ms (1.31×), not ~7.8 ms (1.77×). See [Denoising step breakdown](#denoising-step-breakdown-2026-12-11).
+
 ### What E3 tells the next step
+
+> **Correction (2026-12-11):** item 2's "~4.9 ms from faster streaming" doesn't hold. The step already
+> streams at ~660 GB/s; it reads more bytes than assumed. See [Denoising step breakdown](#denoising-step-breakdown-2026-12-11).
 
 1. **The prefix has little lossless work left to remove.** It runs only real camera slots and (nearly) only
    real prompt tokens, at ~90% of peak per token. The remaining 3.7 ms gap to its ideal is spread over
@@ -461,3 +468,85 @@ in absolute terms (~6 ms) and relative terms (1.77×).
    pass, but the protocol measures what a caller sees. The step after E3 has a clear path to close the gap.
 6. **Keep old variants runnable.** The E2 Colab script had to name its sweep variants explicitly once E3
    changed the defaults; otherwise it would have quietly run the wrong comparison.
+
+## Denoising step breakdown (2026-12-11)
+
+E3 left this question open: why does one denoising step take 1.37 ms when reading its weights should take
+~0.76 ms? This section answers it from the E3 libero trace (TPU v5e, JAX 0.12.1, commit `687070d`, recorded
+2026-12-10). No new TPU run was needed. Plan:
+[2026-12-11-phase3-step-breakdown.md](superpowers/plans/2026-12-11-phase3-step-breakdown.md). Tool:
+[engine/bench/step_breakdown.py](../engine/bench/step_breakdown.py). Result:
+[tpu-v5-lite-pi05_libero-e3-step-breakdown.json](../results/phase3/tpu-v5-lite-pi05_libero-e3-step-breakdown.json).
+
+**Method.** In the compiled program, the 18-layer scan of the action expert is a `while` op that runs once per
+denoising step: 10 times per inference, 50 times in the 5 traced calls. The tool takes every op inside those
+50 runs and groups them by the `gemma.py` line that produced them. Every TPU op in the trace carries its
+device time and `bytes_accessed`. That's XLA's cost-model count of HBM bytes read and written, not a
+hardware counter.
+
+### One step, in total
+
+| | Value |
+|---|---|
+| Trace time per step | **1.366 ms** (the 10-step − 1-step split gives 1.372 ms: they agree) |
+| Ops per step | 432 |
+| Bytes moved per step | **901.8 MB** |
+| Average rate | **660 GB/s**: 81% of the 819 GB/s peak, 94% of the ~700 GB/s Phase 2 reached |
+| Byte budget (what a step must read) | 865.9 MB: measured ÷ budget = 1.04 |
+| Ideal time at 819 GB/s / at 700 GB/s | 1.057 ms / 1.237 ms (measured ÷ ideal = 1.29× / 1.10×) |
+
+**The step isn't reading its weights slowly.** It moves 0.90 GB, not 0.62 GB, at close to the rate this chip
+really streams at. The old "~450 GB/s" was 0.62 GB divided by the step's time. The byte count was wrong, not
+the speed.
+
+### Where the bytes and the time go
+
+| Group (lines in `gemma.py`) | Budget | Measured | Time per step | Share | Rate |
+|---|---|---|---|---|---|
+| MLP: gate, up, down (113, 114) | 453.0 MB | 457.7 MB | 0.654 ms | 47.9% | 700 GB/s |
+| adaRMS: `cond @ kernel` and the norm (59–62) | 233.0 MB¹ | 228.4 MB | **0.382 ms** | **28.0%** | 597 GB/s |
+| Attention projections: q, kv, o (85, 86, 106) | 169.9 MB | 181.3 MB² | 0.300 ms | 21.9% | 605 GB/s |
+| Attention over the KV cache (102, 104, 166) | 10.0 MB | 32.3 MB³ | 0.016 ms | 1.1% | |
+| RoPE (73–78) and unattributed | — | 2.1 MB | 0.014 ms | 1.1% | |
+
+1. 226.7 MB for the 36 norms inside the layers and 6.3 MB for the final norm. The final norm runs after the
+   scan, so it falls outside the measured window.
+2. The `o` projection's kernel is fused with the residual add and the next norm's statistics, which move a
+   few more MB.
+3. XLA counts 20 MB for slicing each layer's KV cache out of the stacked cache (line 166), but those ops take
+   3 µs in total, a "rate" of 6,400 GB/s, faster than HBM can go. The slice must be a view that moves
+   almost nothing. Cost-model bytes are an upper bound for ops like this.
+
+- **Every group with real weight traffic runs at 600–700 GB/s.** The small ops (RoPE, the norm's reductions,
+  the split) run at under 300 GB/s, but together they take 0.04 ms per step (3%). They don't matter.
+- **Faster streaming alone can win little.** At 700 GB/s the step would take 1.237 ms, which is 0.13 ms per
+  step or ~1.3 ms per inference.
+- **The adaRMS kernels are 25% of the bytes and 28% of the time.** Each of the 18 layers has two adaRMS norms.
+  Each multiplies the time embedding `cond` [1, 1024] by a [1024, 3072] kernel to get the scale, shift and
+  gate for that layer. Reading those kernels costs 0.358 ms of every step (line 59).
+
+### Corrected ideal for E3
+
+| Stage | Ideal *(estimate)* | Measured (E3 benchmark) | Measured ÷ ideal |
+|---|---|---|---|
+| Prefix | ~13 ms | 16.7 ms | 1.29× |
+| 10 denoising steps | ~10.6 ms (10 × 0.866 GB at 819 GB/s), was ~7.8 ms | 13.8 ms | **1.31×**, was 1.77× |
+| Total | ~23.6 ms, was ~21 ms | 30.5 ms | 1.29× |
+
+### What this tells the next step
+
+**An open question for the user: precompute the adaRMS modulation.** The modulation (`cond @ kernel + bias`)
+depends only on the timestep `t`, through the time MLP. It doesn't depend on the images, the prompt or the
+noisy actions. The `t` values are fixed by `num_steps`: 1.0, 0.9, …, 0.1 for 10 steps. So every request
+computes the same 10 × 37 modulation vectors, reading 0.23 GB of kernels per step to do it.
+
+- **What a fix would do.** Compute the table once per compiled step count (10 steps × 37 norms × 3072 values
+  ≈ 2.3 MB in bf16) when the engine loads. Each step then reads its row.
+- **Estimated gain.** Up to 0.358 ms per step, ~3.6 ms per inference: libero ~30.5 → ~27 ms *(estimate)*,
+  under the 30 ms target. The norm itself (line 61) stays.
+- **Lossless?** It should be: the same ops and dtypes would produce the table, and the next plan would prove it
+  with the §7.3 parity rule.
+- **No feature loss:** any `num_steps` still works (each compiled step count gets its own table), and nothing
+  about the inputs changes.
+- **Memory:** device memory goes up by a few MB, or down if the adaRMS kernels can then be dropped from the
+  device (they would only be read once, at load).

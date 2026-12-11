@@ -175,6 +175,8 @@ time ≈ max( FLOPs / 197 TFLOP/s ,  bytes / 819 GB/s )
 - Weights to read: ~0.31 B parameters × 2 bytes ≈ 0.62 GB.
 - Ideal: 0.62 GB ÷ 819 GB/s ≈ **0.76 ms**. Measured: 1.377 ms, so the step reads at
   0.62 / 1.377 ms ≈ **450 GB/s, about 55% of peak**.
+- *Corrected 2026-12-11 (§6.4):* the step really reads ~0.87 GB (the adaRMS kernels were missing), and the
+  trace shows it moving 0.90 GB at **~660 GB/s**. Ideal ≈ 1.06 ms, measured ÷ ideal ≈ 1.29×.
 
 ### 1.5 JAX, XLA, compiling (primer §3.1, §3.2)
 
@@ -346,7 +348,7 @@ The list every later step points back to:
 |---|---|---|---|---|
 | B1 | Blank camera slot still runs through SigLIP and adds 256 tokens | wasted compute | skip slots the config marks absent | **E2: done** |
 | B2 | Prompt always padded to 200 tokens | wasted compute | length buckets, each precompiled | **E3: done** |
-| B3 | Action expert re-reads ~0.62 GB of weights on each of 10 steps | memory bandwidth | INT8/INT4 weights (W8A16/W4A16) | deferred (quantization) |
+| B3 | Action expert re-reads ~0.62 GB of weights on each of 10 steps (~0.87 GB with the adaRMS kernels, §6.4) | memory bandwidth | INT8/INT4 weights (W8A16/W4A16) | deferred (quantization) |
 | B4 | 10 sequential denoising steps | serial latency | fewer steps (lossy) | not started |
 | B5 | `while_loop` with a float condition | overhead | fixed-trip loop | dropped: costs 0.05 ms |
 | B6 | Prefix compute-bound on bf16 MXUs | compute | INT8 activations (W8A8) | deferred (quantization) |
@@ -584,6 +586,9 @@ The trace shows 30.0 ms, but the trace leaves out the launch and collect cost; t
 | 10 denoising steps | 13.8 ms | ~7.8 ms | **1.77×** | **~6 ms** |
 | Total | 30.5 ms | ~21 ms | 1.46× | ~9.5 ms |
 
+*Corrected 2026-12-11 (§6.4):* with the adaRMS kernels counted, the steps' ideal is ~10.6 ms (1.31×) and the
+total's ~23.6 ms (1.29×).
+
 Inside the trace (10 steps, 30.0 ms): `fusion` kernels 23.2 ms (most of the matmuls), Gemma's 18 big prefix
 matmuls (`bitcast_add_fusion`) 4.1 ms, SigLIP's 27 layers' fused adds (`add_add_fusion`, inferred from the
 count) 1.65 ms, everything else small. No idle time.
@@ -603,6 +608,8 @@ time and the furthest from its ideal.**
 
 ### 6.3 Next: the denoising step's memory bandwidth
 
+> *Superseded 2026-12-11 by §6.4:* the step already streams at ~660 GB/s, and the "~4.9 ms" below doesn't hold.
+
 Each step reads the action expert's ~0.62 GB of weights at ~450 GB/s. Phase 2 measured ~700 GB/s as what
 this TPU can really stream. If a step reached that rate:
 
@@ -619,6 +626,40 @@ XLA's speed on the TPU).
 Further out (from the roadmap, spec §7): E8 (attention review), and the deferred quantization steps (E4/E5
 for the action expert, E7 for the prefix) if you ever bring them back. E6 (fewer denoising steps) changes the
 answers and needs a task-level check.
+
+### 6.4 The step breakdown: the step reads more, not slower (2026-12-11)
+
+**What we did.** [engine/bench/step_breakdown.py](../engine/bench/step_breakdown.py) reads the E3 trace that
+was already on disk. It finds the `while` op that runs once per denoising step (the scan over the 18 expert
+layers), and adds up every op inside it by the `gemma.py` line that made it. Every TPU op in a trace records
+its time and the bytes it moves (XLA's own count), so time ÷ bytes gives each line's streaming rate.
+
+**What it found.**
+- One step moves **0.90 GB at ~660 GB/s**. That's 94% of the ~700 GB/s your Phase 2 kernels reached.
+- The "0.62 GB" budget missed the **adaRMS kernels**: two [1024, 3072] matrices per layer, 0.23 GB per step.
+  They turn the time embedding into the scale, shift and gate of each norm.
+- MLP 48% of the step, adaRMS 28%, attention projections 22%, everything else 2%.
+
+**Why it matters.** "Stream the weights faster" could now win only ~1.3 ms. But the adaRMS output depends only
+on the timestep `t`, and the `t` schedule (1.0, 0.9, …, 0.1) is the same for every request. If those values
+were computed once at load, each step would skip 0.23 GB of reads: ~3.6 ms per inference *(estimate)*. That's
+the open question in `docs/phase3-results.md` § "Denoising step breakdown".
+
+**Lesson.** For a memory-bound kernel, check **bytes** against a budget, not just time against an ideal. A
+wrong byte count looks exactly like a slow kernel.
+
+<details><summary>Check yourself: why is the adaRMS kernel [1024, 3072]?</summary>
+
+The time embedding has 1024 values (the expert's width). The norm needs three vectors of that width: scale
+and shift for the normalized tokens, and a gate for the layer's residual update. 3 × 1024 = 3072.
+</details>
+
+<details><summary>Check yourself: why can't the per-step time just be total time ÷ 10?</summary>
+
+The total includes the prefix (SigLIP and Gemma), which runs once. The tool times only the ops inside the
+step's own `while` runs. As a cross-check, the benchmark's split (10-step − 1-step) ÷ 9 gives 1.372 ms
+against the tool's 1.366 ms.
+</details>
 
 ---
 
@@ -706,7 +747,7 @@ Read in this order. Each session takes about an hour.
 
 <details><summary>1. Why does halving the action horizon barely change a denoising step's time on the TPU?</summary>
 
-A step is memory-bound: its time is the time to read the action expert's ~0.62 GB of weights, which is the
+A step is memory-bound: its time is the time to read the action expert's ~0.62 GB of weights (~0.87 GB with the adaRMS kernels, §6.4), which is the
 same whether 10 or 5 tokens use them. Fewer tokens means less math, but the math was never the limit (10
 tokens is far below the v5e's ridge point of ~240 FLOPs per byte). Phase 1 saw exactly this: 10 vs 15
 actions gave the same per-step time.
@@ -798,7 +839,7 @@ The values don't matter to the compiler.
 
 <details><summary>14. Why didn't E3 change the denoising steps?</summary>
 
-Each step reads the action expert's 0.62 GB of weights plus the KV cache. E3 shortens the KV cache (fewer
+Each step reads the action expert's 0.62 GB of weights (0.87 GB with the adaRMS kernels, §6.4) plus the KV cache. E3 shortens the KV cache (fewer
 prefix tokens), but the cache is a few MB against 620 MB of weights. The step is memory-bound on the
 weights, and E3 doesn't touch the weights.
 </details>

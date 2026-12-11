@@ -254,6 +254,10 @@ Using the formulas above, with weights in bf16 (2 bytes) *(all estimates)*:
 **Suffix (per step):** ~0.31B params × 50 tokens.
 - FLOPs ≈ 2 × 0.31B × 50 ≈ **31 GFLOP**
 - Bytes ≈ 0.31B × 2 ≈ **0.62 GB** (+ ~18 MB KV cache)
+  - *Measured 2026-12-11 (E3 trace):* a step must read **~0.87 GB**: 0.62 GB of attention and MLP weights,
+    0.23 GB of adaRMS kernels (two [1024, 3072] per layer, which this estimate missed) and ~10 MB of KV
+    cache. The trace shows 0.90 GB moved per step at ~660 GB/s. See `docs/phase3-results.md`,
+    "Denoising step breakdown".
 - Intensity ≈ 50, below every chip's ridge → **memory-bound**
 - ×10 steps → **6.4 GB** read in total. The action expert's weights get pulled
   from HBM ten times.
