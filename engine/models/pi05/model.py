@@ -124,16 +124,69 @@ def embed_suffix(params: dict, cfg: Pi05Config, x_t: jax.Array, t: jax.Array):
     return tokens, input_mask, ar_mask, cond
 
 
-def velocity(params: dict, cfg: Pi05Config, kv_cache, prefix_mask: jax.Array, x_t: jax.Array, time: jax.Array):
-    """The action expert's predicted velocity v(x_t, t): which way to move the noisy actions."""
+def velocity(params: dict, cfg: Pi05Config, kv_cache, prefix_mask: jax.Array, x_t: jax.Array, time: jax.Array,
+             modulation: tuple[jax.Array, jax.Array] | None = None):
+    """The action expert's predicted velocity v(x_t, t): which way to move the noisy actions.
+
+    `modulation` (E9): this step's rows of the adaRMS table; the time MLP and the adaRMS
+    kernels are then not needed (cond is computed but unused, so XLA drops it).
+    """
     b = x_t.shape[0]
     tokens, suffix_mask, suffix_ar_mask, cond = embed_suffix(params, cfg, x_t, jnp.broadcast_to(time, (b,)))
     suffix_attn = gemma.make_attn_mask(suffix_mask, suffix_ar_mask)  # actions among themselves
     prefix_attn = jnp.repeat(prefix_mask[:, None, :], tokens.shape[1], axis=1)  # actions → valid prefix tokens
     mask = jnp.concatenate([prefix_attn, suffix_attn], axis=-1)  # [B, H, P + H]
     positions = jnp.sum(prefix_mask, axis=-1)[:, None] + jnp.cumsum(suffix_mask, axis=-1) - 1
-    out = gemma.suffix_forward(params["expert"], cfg.expert, tokens, cond, kv_cache, mask, positions)
+    out = gemma.suffix_forward(params["expert"], cfg.expert, tokens, None if modulation is not None else cond,
+                               kv_cache, mask, positions, modulation)
     return _linear(out[:, -cfg.action_horizon :], params["action_out"])  # bf16
+
+
+class AdaRMSTable(NamedTuple):
+    """E9: every adaRMS modulation one denoising run needs, for one step count (a JAX pytree).
+
+    layers: bf16 [num_steps, depth, 2, 3W], index 0/1 of the `2` axis = attn_norm/mlp_norm;
+    final:  bf16 [num_steps, 3W] for the final norm. Row k is for the loop's k-th time.
+    """
+
+    layers: jax.Array
+    final: jax.Array
+
+
+def adarms_table(params: dict, cfg: Pi05Config, num_steps: int) -> AdaRMSTable:
+    """Compute the modulation each step would compute, for every step, once.
+
+    Per step, the denoising loop reads 37 adaRMS kernels of [1024, 3072] (0.23 GB, ~0.36 ms
+    on the v5e: results § "Denoising step breakdown") only to turn the time embedding into
+    37 vectors of 3072 values. The time is the only input and it's fixed by num_steps, so
+    the answer is the same for every request: ~2.3 MB for 10 steps, computed here instead.
+
+    Same ops as the loop, in the same shapes: `time_cond` on a batch of 1 and
+    `ada_modulation` with one layer's kernel at a time (lax.map is a loop, so each matmul is
+    the plain [1, W] @ [W, 3W] the scan body does, not a batched variant that could round
+    differently). The times come from `time_schedule`, which replays the loop's float32 sum.
+    """
+    ex = params["expert"]
+    dtype = jnp.bfloat16  # the action expert's activation dtype (suffix_forward casts x to bf16)
+
+    def one_step(t):
+        cond = time_cond(params, cfg, t[None])  # [1, W] float32
+
+        def one_layer(lp):
+            return jnp.stack([gemma.ada_modulation(cond, lp[name]["kernel"], lp[name]["bias"], dtype)[0]
+                              for name in ("attn_norm", "mlp_norm")])  # [2, 3W]
+
+        layers = jax.lax.map(one_layer, {k: ex["layers"][k] for k in ("attn_norm", "mlp_norm")})
+        final = gemma.ada_modulation(cond, ex["final_norm"]["kernel"], ex["final_norm"]["bias"], dtype)[0]
+        return layers, final
+
+    layers, final = jax.lax.map(one_step, jnp.asarray(time_schedule(num_steps)))
+    return AdaRMSTable(layers, final)
+
+
+def make_adarms_table_fn(cfg: Pi05Config, num_steps: int):
+    """Jitted params → AdaRMSTable for this step count (the engine builds each table once)."""
+    return jax.jit(lambda params: adarms_table(params, cfg, num_steps))
 
 
 def _continue(time, dt):
@@ -163,31 +216,48 @@ def time_schedule(num_steps: int) -> np.ndarray:
 
 
 def sample_actions(
-    params: dict, cfg: Pi05Config, inp: Inputs, noise: jax.Array, *, num_steps: int, opts: EngineOptions = E0
+    params: dict, cfg: Pi05Config, inp: Inputs, noise: jax.Array, *, num_steps: int, opts: EngineOptions = E0,
+    adarms: AdaRMSTable | None = None,
 ) -> jax.Array:
     """Flow matching: start from noise at t = 1 and take `num_steps` Euler steps to t = 0 (primer §1.4).
 
     Returns the model's actions [B, H, 32] float32 (before un-normalizing; see preprocess.py).
+    With `opts.precompute_adarms` (E9), `adarms` must be the table for this num_steps; without
+    it, `adarms` is ignored.
     """
+    if opts.precompute_adarms and adarms is None:
+        # Never fall back to the per-step matmul silently: the caller would think it runs E9.
+        raise ValueError("options have precompute_adarms=True, but no table was given: "
+                         "pass the AdaRMSTable from make_adarms_table_fn(cfg, num_steps)")
+    table = adarms if opts.precompute_adarms else None
     kv_cache, prefix_mask = compute_prefix(params, cfg, inp, opts)
     dt = -1.0 / num_steps
 
     def step(carry):
-        x_t, time = carry
-        v_t = velocity(params, cfg, kv_cache, prefix_mask, x_t, time)
+        x_t, time, *i = carry
+        # E9: the k-th step reads row k of the table (time_schedule's k-th time is this step's time).
+        mod = None if table is None else (table.layers[i[0]], table.final[i[0]])
+        v_t = velocity(params, cfg, kv_cache, prefix_mask, x_t, time, mod)
         # dt * v_t stays bf16 (v_t is bf16), then adds to float32 x_t: openpi's exact rounding.
-        return x_t + dt * v_t, time + dt
+        return (x_t + dt * v_t, time + dt, *(j + 1 for j in i))
 
     def cond(carry):
-        _, time = carry
-        return _continue(time, dt)
+        return _continue(carry[1], dt)
 
     # openpi's while_loop with a data-dependent float condition (spec §4.3 B5). The E0 trace
     # showed the loop itself costs 0.05 ms on the v5e, so it stays (E1's loop variants were dropped).
-    x_0, _ = jax.lax.while_loop(cond, step, (noise.astype(jnp.float32), jnp.float32(1.0)))
+    # E9 adds a step counter to the carry to index its table; without E9 the carry (and so the
+    # program) is exactly what it was before E9.
+    init = (noise.astype(jnp.float32), jnp.float32(1.0)) + ((jnp.int32(0),) if table is not None else ())
+    x_0 = jax.lax.while_loop(cond, step, init)[0]
     return x_0
 
 
 def make_sample_fn(cfg: Pi05Config, num_steps: int, opts: EngineOptions = E0):
-    """Jitted (params, inputs, noise) → actions, with num_steps and the options fixed at trace time."""
-    return jax.jit(lambda params, inp, noise: sample_actions(params, cfg, inp, noise, num_steps=num_steps, opts=opts))
+    """Jitted (params, inputs, noise, adarms=None) → actions, with num_steps and the options fixed at trace time.
+
+    The E9 table is an argument, not a constant baked into the program: like the params, it's
+    data, so the compiled program (and the compile cache) stays independent of the weights.
+    """
+    return jax.jit(lambda params, inp, noise, adarms=None: sample_actions(
+        params, cfg, inp, noise, num_steps=num_steps, opts=opts, adarms=adarms))

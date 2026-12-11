@@ -154,8 +154,8 @@ def prefix_forward(p: dict, cfg: GemmaConfig, x: jax.Array, mask: jax.Array, pos
     return k, v
 
 
-def suffix_forward(p: dict, cfg: GemmaConfig, x: jax.Array, adarms_cond: jax.Array, kv_cache, mask: jax.Array,
-                   positions: jax.Array) -> jax.Array:
+def suffix_forward(p: dict, cfg: GemmaConfig, x: jax.Array, adarms_cond: jax.Array | None, kv_cache, mask: jax.Array,
+                   positions: jax.Array, modulation: tuple[jax.Array, jax.Array] | None = None) -> jax.Array:
     """One action-expert pass over the action tokens, attending to the cached prefix.
 
     x: [B, S, D] action tokens; adarms_cond: [B, D] time embedding (float32);
@@ -164,22 +164,40 @@ def suffix_forward(p: dict, cfg: GemmaConfig, x: jax.Array, adarms_cond: jax.Arr
 
     Every layer's norms are adaRMS (conditioned on the time step), and each residual
     update is scaled by that norm's `gate` (openpi's _gated_residual).
+
+    `modulation` (E9): this step's precomputed adaRMS modulations, ([depth, 2, 3W], [3W]) with
+    index 0/1 of the `2` axis = attn_norm/mlp_norm. When given, no adaRMS kernel is read and
+    `adarms_cond` is unused; each layer just normalizes with its row (model.adarms_table).
     """
     x = x.astype(jnp.bfloat16)  # openpi's llm casts every expert's input to bf16
+    b = x.shape[0]
+
+    def norm(x, lp_norm, mod):
+        if mod is None:
+            return ada_rms_norm(x, adarms_cond, lp_norm["kernel"], lp_norm["bias"])
+        # The table has one row per step, shared by every request: broadcast it over the batch.
+        return ada_rms_apply(x, jnp.broadcast_to(mod, (b, mod.shape[-1])))
 
     def layer(x, inputs):
-        lp, cache_k, cache_v = inputs
-        y, gate = ada_rms_norm(x, adarms_cond, lp["attn_norm"]["kernel"], lp["attn_norm"]["bias"])
+        lp, cache_k, cache_v, mod = inputs
+        y, gate = norm(x, lp["attn_norm"], None if mod is None else mod[0])
         q, k, v = _qkv(lp, y, positions, cfg.head_dim)
         # Keys/values = the prefix's (cached) followed by the action tokens' own.
         k = jnp.concatenate([cache_k, k], axis=1)
         v = jnp.concatenate([cache_v, v], axis=1)
         x = x + _attend(lp, q, k, v, mask, cfg.num_kv_heads) * gate
-        y, gate = ada_rms_norm(x, adarms_cond, lp["mlp_norm"]["kernel"], lp["mlp_norm"]["bias"])
+        y, gate = norm(x, lp["mlp_norm"], None if mod is None else mod[1])
         x = x + _mlp(lp, y) * gate
         return x, None
 
-    # E0: scan over the stacked layers, with each layer's cache slice fed alongside its weights.
-    x, _ = jax.lax.scan(layer, x, (p["layers"], kv_cache[0], kv_cache[1]))
-    out, _ = ada_rms_norm(x, adarms_cond, p["final_norm"]["kernel"], p["final_norm"]["bias"])
+    layer_mods, final_mod = (None, None) if modulation is None else modulation
+    layers = p["layers"]
+    if modulation is not None:
+        # Leave the adaRMS kernels out of what the scan slices, so the program has no use for them.
+        layers = {k: v for k, v in layers.items() if k not in ("attn_norm", "mlp_norm")}
+        layers["attn_norm"] = layers["mlp_norm"] = None
+    # E0: scan over the stacked layers, with each layer's cache slice fed alongside its weights
+    # (and, for E9, its [2, 3W] slice of this step's modulation table).
+    x, _ = jax.lax.scan(layer, x, (layers, kv_cache[0], kv_cache[1], layer_mods))
+    out, _ = norm(x, p["final_norm"], final_mod)
     return out

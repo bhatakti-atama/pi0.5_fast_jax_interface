@@ -52,3 +52,106 @@ def test_ada_split_equals_ada_rms_norm():
     out, gate = gemma.ada_rms_apply(x, gemma.ada_modulation(cond, kernel, bias, x.dtype))
     np.testing.assert_array_equal(np.asarray(out, np.float32), np.asarray(ref_out, np.float32))
     np.testing.assert_array_equal(np.asarray(gate, np.float32), np.asarray(ref_gate, np.float32))
+
+
+# ---- Task 2: the table and the E9 program ----
+
+from models.pi05.config import get_config  # noqa: E402
+from models.pi05.options import VARIANTS  # noqa: E402
+from models.pi05.weights import random_params  # noqa: E402
+from tests.helpers import rel_l2  # noqa: E402
+
+TOL = 1e-2
+
+
+def _setup(batch: int = 1):
+    cfg = get_config("tiny")
+    params = random_params(cfg, jax.random.key(0))
+    r = np.random.default_rng(0)
+    n = cfg.max_token_len
+    inp = model.Inputs(
+        images=jnp.asarray(r.uniform(-1, 1, (batch, 3, 28, 28, 3)), jnp.float32),
+        image_masks=jnp.array([[True, True, False]] * batch),
+        tokens=jnp.asarray(r.integers(0, cfg.vocab_size, (batch, n)), jnp.int32),
+        token_mask=jnp.broadcast_to(jnp.arange(n)[None] < 7, (batch, n)),
+        state=jnp.zeros((batch, 32), jnp.float32),
+    )
+    noise = jax.random.normal(jax.random.key(1), (batch, cfg.action_horizon, 32))
+    return cfg, params, inp, noise
+
+
+def _e9_e3(cfg, params, inp, noise, num_steps):
+    table = model.make_adarms_table_fn(cfg, num_steps)(params)
+    a9 = model.make_sample_fn(cfg, num_steps, VARIANTS["e9"])(params, inp, noise, table)
+    a3 = model.make_sample_fn(cfg, num_steps, VARIANTS["e3"])(params, inp, noise)
+    return np.asarray(a9), np.asarray(a3)
+
+
+def test_table_matches_inline_modulation():
+    cfg, params, _, _ = _setup()
+    num_steps = 3
+    table = model.adarms_table(params, cfg, num_steps)
+    ex = params["expert"]
+    w = cfg.expert.width
+    assert table.layers.shape == (num_steps, cfg.expert.depth, 2, 3 * w) and table.layers.dtype == jnp.bfloat16
+    assert table.final.shape == (num_steps, 3 * w) and table.final.dtype == jnp.bfloat16
+    for k, t in enumerate(model.time_schedule(num_steps)):
+        cond = model.time_cond(params, cfg, jnp.asarray([t]))
+        for l in range(cfg.expert.depth):
+            for n, name in enumerate(("attn_norm", "mlp_norm")):
+                ref = gemma.ada_modulation(cond, ex["layers"][name]["kernel"][l], ex["layers"][name]["bias"][l], jnp.bfloat16)[0]
+                np.testing.assert_allclose(np.asarray(table.layers[k, l, n], np.float32), np.asarray(ref, np.float32),
+                                           rtol=2**-7, atol=0)
+        ref = gemma.ada_modulation(cond, ex["final_norm"]["kernel"], ex["final_norm"]["bias"], jnp.bfloat16)[0]
+        np.testing.assert_allclose(np.asarray(table.final[k], np.float32), np.asarray(ref, np.float32), rtol=2**-7, atol=0)
+
+
+@pytest.mark.parametrize("num_steps", [1, 3, 10])
+def test_e9_matches_e3(num_steps):
+    a9, a3 = _e9_e3(*_setup(), num_steps)
+    assert rel_l2(a9, a3) <= TOL
+
+
+def test_e9_matches_e3_batch_of_two():
+    cfg, params, inp, noise = _setup(batch=2)
+    inp = inp._replace(images=inp.images.at[1].multiply(-0.5))  # make the two rows differ in more than noise
+    a9, a3 = _e9_e3(cfg, params, inp, noise, 3)
+    assert not np.allclose(a9[0], a9[1])
+    for row in range(2):
+        assert rel_l2(a9[row], a3[row]) <= TOL
+
+
+def _nan_adarms(params):
+    """The params with every action-expert adaRMS kernel and bias replaced by NaN."""
+    ex = dict(params["expert"])
+    layers = dict(ex["layers"])
+    for name in ("attn_norm", "mlp_norm"):
+        layers[name] = jax.tree.map(lambda a: jnp.full_like(a, jnp.nan), layers[name])
+    ex["layers"] = layers
+    ex["final_norm"] = jax.tree.map(lambda a: jnp.full_like(a, jnp.nan), ex["final_norm"])
+    return {**params, "expert": ex}
+
+
+def test_e9_never_reads_adarms_kernels():
+    # Parity shows E9 is close to E3; this shows the E9 program doesn't touch the kernels at all:
+    # if any step still multiplied by them, NaN would spread into the actions.
+    cfg, params, inp, noise = _setup()
+    table = model.make_adarms_table_fn(cfg, 3)(params)
+    fn = model.make_sample_fn(cfg, 3, VARIANTS["e9"])
+    real = np.asarray(fn(params, inp, noise, table))
+    nan = np.asarray(fn(_nan_adarms(params), inp, noise, table))
+    assert np.isfinite(nan).all()
+    np.testing.assert_array_equal(nan, real)
+
+
+def test_e9_without_table_raises():
+    cfg, params, inp, noise = _setup()
+    with pytest.raises(ValueError, match="precompute_adarms"):
+        model.make_sample_fn(cfg, 3, VARIANTS["e9"])(params, inp, noise)
+
+
+def test_e3_ignores_table_argument():
+    cfg, params, inp, noise = _setup()
+    table = model.make_adarms_table_fn(cfg, 3)(params)
+    fn = model.make_sample_fn(cfg, 3, VARIANTS["e3"])
+    np.testing.assert_array_equal(np.asarray(fn(params, inp, noise, table)), np.asarray(fn(params, inp, noise)))

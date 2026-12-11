@@ -22,17 +22,25 @@ class EngineOptions:
     # tokens, instead of always at 200. The cut-off tokens are padding (mask False), which no
     # valid token ever attended to. Applied on the host by Pi05Engine; the model code is unchanged.
     prompt_buckets: bool = True
+    # E9: compute every adaRMS modulation (time embedding @ kernel + bias) once per step count,
+    # ahead of time, and pass the table into the compiled program. Each denoising step then reads
+    # a 3072-value row per norm instead of a [1024, 3072] kernel: 0.23 GB less per step (results
+    # § "Denoising step breakdown"). Lossless: the modulation depends only on the time, and the
+    # times are fixed by num_steps, so the same ops on the same values build the table.
+    precompute_adarms: bool = True
 
 
 # openpi's structure, exactly
-E0 = EngineOptions(skip_absent_slots=False, siglip_batched=False, prompt_buckets=False)
+E0 = EngineOptions(skip_absent_slots=False, siglip_batched=False, prompt_buckets=False, precompute_adarms=False)
 
+_NO_E9 = dict(precompute_adarms=False)
 VARIANTS: dict[str, EngineOptions] = {
     "e0": E0,
-    "skip_absent": EngineOptions(skip_absent_slots=True, siglip_batched=False, prompt_buckets=False),
-    "siglip_batched": EngineOptions(skip_absent_slots=False, siglip_batched=True, prompt_buckets=False),
-    "e2": EngineOptions(prompt_buckets=False),
-    "e3": EngineOptions(),
+    "skip_absent": EngineOptions(skip_absent_slots=True, siglip_batched=False, prompt_buckets=False, **_NO_E9),
+    "siglip_batched": EngineOptions(skip_absent_slots=False, siglip_batched=True, prompt_buckets=False, **_NO_E9),
+    "e2": EngineOptions(prompt_buckets=False, **_NO_E9),
+    "e3": EngineOptions(**_NO_E9),
+    "e9": EngineOptions(),
 }
 
 
