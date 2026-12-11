@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** planned (2026-12-11).
+**Status:** Tasks 1–6 done (2026-12-11). Task 7 (publish) waits for the user's approval.
 
 **Goal:** Make the repo a landing page for the results (52.7 → 26.8 ms, same answers) and let anyone reproduce them from a GitHub clone with one Colab notebook.
 
