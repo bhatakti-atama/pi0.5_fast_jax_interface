@@ -1,0 +1,241 @@
+{
+  "metadata": {
+    "device_kind": "TPU v5 lite",
+    "platform": "tpu",
+    "jax_version": "0.12.1",
+    "jaxlib_version": "0.12.1",
+    "openpi_commit": "unknown",
+    "project_commit": "f0ecba1984d09d46f82c9be9f98a573bd14e3092",
+    "xla_flags": "",
+    "libtpu_init_args": " --xla_tpu_use_enhanced_launch_barrier=true",
+    "date_utc": "2026-12-11T11:38:30+00:00",
+    "config": "pi05_libero",
+    "label": "e9-trace-summary",
+    "variant": "e9"
+  },
+  "results": {
+    "num_steps_10": {
+      "span_source": "device XLA Modules",
+      "n_calls": 5,
+      "wall_ms_per_call": 26.249691287,
+      "busy_ms_per_call": 26.249092163600064,
+      "idle_ms_per_call": 0.0005991233999433461,
+      "kernels_per_call": 4520.0,
+      "top_kernels": [
+        {
+          "family": "fusion",
+          "ms_per_call": 19.698654222800222,
+          "count_per_call": 2377.0,
+          "pct_of_kernel_time": 75.04508765494363
+        },
+        {
+          "family": "bitcast_add_fusion",
+          "ms_per_call": 4.105759410599998,
+          "count_per_call": 18.0,
+          "pct_of_kernel_time": 15.641529181316164
+        },
+        {
+          "family": "add_add_fusion",
+          "ms_per_call": 1.6534695823999999,
+          "count_per_call": 27.0,
+          "pct_of_kernel_time": 6.299149593801643
+        },
+        {
+          "family": "convert_reduce_fusion",
+          "ms_per_call": 0.4185907957999995,
+          "count_per_call": 172.0,
+          "pct_of_kernel_time": 1.5946867540831475
+        },
+        {
+          "family": "add_convert_fusion",
+          "ms_per_call": 0.08059203559999963,
+          "count_per_call": 226.0,
+          "pct_of_kernel_time": 0.3070278968038337
+        },
+        {
+          "family": "divide_cosine_fusion",
+          "ms_per_call": 0.07034951939999975,
+          "count_per_call": 198.0,
+          "pct_of_kernel_time": 0.26800743797743853
+        },
+        {
+          "family": "dynamic-slice_bitcast_fusion",
+          "ms_per_call": 0.04577165079999902,
+          "count_per_call": 380.0,
+          "pct_of_kernel_time": 0.17437422412449002
+        },
+        {
+          "family": "dynamic-slice_reduce_fusion",
+          "ms_per_call": 0.038617898200000014,
+          "count_per_call": 81.0,
+          "pct_of_kernel_time": 0.14712089073142376
+        },
+        {
+          "family": "while",
+          "ms_per_call": 0.03406375039933305,
+          "count_per_call": 13.0,
+          "pct_of_kernel_time": 0.129771156225244
+        },
+        {
+          "family": "convolution_add_fusion",
+          "ms_per_call": 0.0297329714,
+          "count_per_call": 1.0,
+          "pct_of_kernel_time": 0.11327237991579629
+        },
+        {
+          "family": "copy",
+          "ms_per_call": 0.0200475182,
+          "count_per_call": 12.0,
+          "pct_of_kernel_time": 0.07637413924661565
+        },
+        {
+          "family": "and_bitcast_fusion",
+          "ms_per_call": 0.012265362600000006,
+          "count_per_call": 18.0,
+          "pct_of_kernel_time": 0.046726806868424856
+        },
+        {
+          "family": "add_rsqrt_fusion",
+          "ms_per_call": 0.008324004800000048,
+          "count_per_call": 407.0,
+          "pct_of_kernel_time": 0.031711591197592766
+        },
+        {
+          "family": "copy-done",
+          "ms_per_call": 0.0063763824000000035,
+          "count_per_call": 12.0,
+          "pct_of_kernel_time": 0.02429182068567817
+        },
+        {
+          "family": "maximum_dynamic-update-slice_fusion",
+          "ms_per_call": 0.0054977601999999974,
+          "count_per_call": 18.0,
+          "pct_of_kernel_time": 0.020944572733162622
+        }
+      ],
+      "trace_file": "../results/phase3/traces/tpu-v5-lite-pi05_libero-e9-trace-summary-10step/plugins/profile/2026_12_11_11_38_24/df8f9f5a0136.trace.json.gz"
+    },
+    "num_steps_1": {
+      "span_source": "device XLA Modules",
+      "n_calls": 5,
+      "wall_ms_per_call": 17.2684907578,
+      "busy_ms_per_call": 17.267889204400035,
+      "idle_ms_per_call": 0.0006015533999649051,
+      "kernels_per_call": 1329.0,
+      "top_kernels": [
+        {
+          "family": "fusion",
+          "ms_per_call": 10.893550090999982,
+          "count_per_call": 577.0,
+          "pct_of_kernel_time": 63.08559177125237
+        },
+        {
+          "family": "bitcast_add_fusion",
+          "ms_per_call": 4.1052824896,
+          "count_per_call": 18.0,
+          "pct_of_kernel_time": 23.774084029644605
+        },
+        {
+          "family": "add_add_fusion",
+          "ms_per_call": 1.6532255812000003,
+          "count_per_call": 27.0,
+          "pct_of_kernel_time": 9.573987657847255
+        },
+        {
+          "family": "convert_reduce_fusion",
+          "ms_per_call": 0.4103440208000001,
+          "count_per_call": 163.0,
+          "pct_of_kernel_time": 2.3763415200477405
+        },
+        {
+          "family": "divide_cosine_fusion",
+          "ms_per_call": 0.04075496640000005,
+          "count_per_call": 36.0,
+          "pct_of_kernel_time": 0.2360159132224175
+        },
+        {
+          "family": "dynamic-slice_reduce_fusion",
+          "ms_per_call": 0.039033836600000045,
+          "count_per_call": 81.0,
+          "pct_of_kernel_time": 0.22604868573081738
+        },
+        {
+          "family": "convolution_add_fusion",
+          "ms_per_call": 0.02973184,
+          "count_per_call": 1.0,
+          "pct_of_kernel_time": 0.17217993263718634
+        },
+        {
+          "family": "add_convert_fusion",
+          "ms_per_call": 0.022944497999999976,
+          "count_per_call": 55.0,
+          "pct_of_kernel_time": 0.13287378514192372
+        },
+        {
+          "family": "copy",
+          "ms_per_call": 0.019457926000000004,
+          "count_per_call": 11.0,
+          "pct_of_kernel_time": 0.11268271280685478
+        },
+        {
+          "family": "and_bitcast_fusion",
+          "ms_per_call": 0.012263936999999999,
+          "count_per_call": 18.0,
+          "pct_of_kernel_time": 0.0710216335930335
+        },
+        {
+          "family": "while",
+          "ms_per_call": 0.010711382800078946,
+          "count_per_call": 3.0,
+          "pct_of_kernel_time": 0.06203064354472206
+        },
+        {
+          "family": "copy-done",
+          "ms_per_call": 0.005846566800000002,
+          "count_per_call": 12.0,
+          "pct_of_kernel_time": 0.03385802822101863
+        },
+        {
+          "family": "maximum_dynamic-update-slice_fusion",
+          "ms_per_call": 0.005496344200000003,
+          "count_per_call": 18.0,
+          "pct_of_kernel_time": 0.031829855606205014
+        },
+        {
+          "family": "dynamic-slice_bitcast_fusion",
+          "ms_per_call": 0.0031197241999999957,
+          "count_per_call": 36.0,
+          "pct_of_kernel_time": 0.018066621594983668
+        },
+        {
+          "family": "gather_fusion",
+          "ms_per_call": 0.0026445458000000006,
+          "count_per_call": 3.0,
+          "pct_of_kernel_time": 0.015314817976282471
+        }
+      ],
+      "trace_file": "../results/phase3/traces/tpu-v5-lite-pi05_libero-e9-trace-summary-1step/plugins/profile/2026_12_11_11_38_29/df8f9f5a0136.trace.json.gz"
+    },
+    "dynamic_slice": {
+      "num_steps_10": {
+        "ms_per_call": 0.08438954899999904,
+        "pct_of_kernel_time": 0.32149511485591376,
+        "families": [
+          "dynamic-slice_bitcast_fusion",
+          "dynamic-slice_reduce_fusion"
+        ]
+      },
+      "num_steps_1": {
+        "ms_per_call": 0.04215356080000004,
+        "pct_of_kernel_time": 0.24411530732580106,
+        "families": [
+          "dynamic-slice_reduce_fusion",
+          "dynamic-slice_bitcast_fusion"
+        ]
+      },
+      "per_step_ms": 0.004692887577777667,
+      "prefix_ms": 0.03746067322222237
+    },
+    "fixture": "f00"
+  }
+}

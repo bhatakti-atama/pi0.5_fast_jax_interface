@@ -1,6 +1,6 @@
 # Study notes: everything built and measured so far
 
-As of 2026-12-11: Phases 1 and 2 done, Phase 3 through E3. These notes tell the whole story in order:
+As of 2026-12-11: Phases 1 and 2 done, Phase 3 through E9 (the 30 ms target is met). These notes tell the whole story in order:
 what the problem is, how we measure, what each phase did, what we found, and why each decision was made.
 They're meant to be read start to finish once, then used as a reference.
 
@@ -22,7 +22,7 @@ before looking at the answers.
 - [Part 2: How we measure (and why it's done this way)](#part-2-how-we-measure-and-why-its-done-this-way)
 - [Part 3: Phase 1, the baseline](#part-3-phase-1-the-baseline)
 - [Part 4: Phase 2, the Pallas lab](#part-4-phase-2-the-pallas-lab)
-- [Part 5: Phase 3, the engine (E0 → E3)](#part-5-phase-3-the-engine-e0--e3)
+- [Part 5: Phase 3, the engine (E0 → E9)](#part-5-phase-3-the-engine-e0--e9)
 - [Part 6: Where the time goes now, and what's next](#part-6-where-the-time-goes-now-and-whats-next)
 - [Part 7: Lessons, all phases](#part-7-lessons-all-phases)
 - [Part 8: A reading plan for the code](#part-8-a-reading-plan-for-the-code)
@@ -54,14 +54,16 @@ E0  our engine, same math       43.2 ms  █████████████
 E2  skip the empty camera       34.2 ms  ██████████████████████████████████  (−21%)
 E3  trim the prompt padding     30.5 ms  ██████████████████████████████  (−11%)
 target                          30.0 ms  ------------------------------|
-ideal for E3's workload        ~21 ms    █████████████████████  (estimate)
+E9  precompute adaRMS           26.8 ms  ███████████████████████████  (−12%)
+ideal for E9's workload        ~20.7 ms  █████████████████████  (estimate)
 ```
 
 Every step from E0 on passed the parity check on both CPU and TPU, for both configs (`pi05_libero` and
-`pi05_droid`). Total so far: **−42% device time vs openpi**, with the same answers.
+`pi05_droid`). Total so far: **−49% device time vs openpi**, with the same answers.
 
-**What's left:** 0.5 ms to the target. The denoising loop is the furthest from its ideal (1.77×), and it's
-limited by how fast it reads weights from memory. That's the next step.
+**Where it stands:** the target is met with 3.2 ms to spare (p99 27.05 ms = 1.01 × p50). Both the prefix and
+the denoising steps are now ~1.3× their ideal, and the steps' biggest part (the MLP) reads its weights at the
+chip's practical streaming rate. What's left without changing the answers is small (§6.5).
 
 ---
 
@@ -411,7 +413,7 @@ accumulator on the workbench, a K loop).
 
 ---
 
-## Part 5: Phase 3, the engine (E0 → E3)
+## Part 5: Phase 3, the engine (E0 → E9)
 
 Details: [phase3-results.md](phase3-results.md). Plans with task-by-task notes are in
 [superpowers/plans/](superpowers/plans/).
@@ -574,11 +576,76 @@ The trace shows 30.0 ms, but the trace leaves out the launch and collect cost; t
 13. Why does `warmup()` work with dummy inputs (zero images, one real token) rather than real ones?
 14. E3 made the prefix 3.8 ms faster but the denoising steps didn't change at all. Why?
 
+### 5.6 E9: compute the adaRMS modulation once (2026-12-11)
+
+**The waste** (found by the step breakdown, §6.4): in each of the 18 action-expert layers, both norms run a
+small matmul, `cond [1, 1024] @ kernel [1024, 3072]`, to get that norm's scale, shift and gate. `cond`
+comes only from the timestep `t`. And `t` is the same list for every request: 1.0, 0.9, …, 0.1 for 10
+steps. So every request recomputed the same 10 × 37 vectors, reading 0.23 GB of kernels per step to do it.
+
+**The fix:** compute them once per step count and pass the result in as a table.
+
+```
+before (every step):  cond(t) ──► 37 × [1024 × 3072] kernels ──► 37 modulations ──► norms
+E9 (once, warmup):    for each t in time_schedule(10): the same ──► table [10, 18, 2, 3072] + [10, 3072]
+E9 (every step k):    table[k] ──────────────────────────────────────► norms      (~0.23 MB read, not 0.23 GB)
+```
+
+How it's built ([model.py](../engine/models/pi05/model.py), [gemma.py](../engine/models/pi05/gemma.py)):
+- `ada_rms_norm` was split into `ada_modulation` (the matmul) and `ada_rms_apply` (the normalize). The old
+  path calls both; E9 calls the first ahead of time. Same code either way.
+- `time_schedule(n)` replays the loop's float32 time: start at 1.0, add `dt` each step. For 10 steps the
+  third time is **0.79999995, not 0.8**, because float32 can't hold 0.1 exactly and the errors add up. The
+  table must use the times the loop really sees.
+- `adarms_table` runs the same functions in the same shapes (a batch of 1, one layer's kernel at a time).
+- The table is an **argument** of the compiled program, not a constant inside it: like the weights, it's
+  data. So the compiled program doesn't depend on the weights, and the compile cache still works.
+- The engine builds one table per step count on first use; `warmup()` builds them.
+
+**Results (v5e):**
+
+| | libero | droid |
+|---|---|---|
+| Device p50 / p99 | **26.79 / 27.05 ms** (E3 30.50) | **27.39 / 27.62 ms** (E3 31.21) |
+| Per step | 1.377 → **1.001 ms** | 1.380 → **1.000 ms** |
+| Prefix | 16.77 ms (unchanged) | 17.39 ms (unchanged) |
+| TPU parity | 69% / 45% of floor (identical to E3) | 69% / 53% (identical to E3) |
+
+**The target: met,** 26.79 ms against ≤ 30, with p99 at 1.01 × p50.
+
+**What the trace says about one step now:** 0.674 GB at 679 GB/s in 0.993 ms. MLP 66% at 700 GB/s (the
+practical limit), attention projections 30% at ~600 GB/s, everything else 4%. The adaRMS group went from
+0.382 ms to 0.008 ms, a bit more than the 0.358 ms estimate, because the norm's own small ops also got
+cheaper.
+
+**Two tests worth reading** ([engine/tests/test_e9_model.py](../engine/tests/test_e9_model.py)):
+- `test_e9_never_reads_adarms_kernels` fills the kernels with NaN. Any read would spread NaN into the
+  actions; the actions come out unchanged.
+- `test_time_schedule_matches_the_real_loop` records the times from a real `while_loop` and compares bit
+  for bit, for 1–12, 20 and 50 steps.
+
+**Check yourself:**
+15. Why must `time_schedule` add float32 values one by one instead of using `np.linspace(1, 0.1, 10)`?
+16. Why is the table an argument of the compiled program rather than a constant baked into it?
+17. What does the NaN test prove that the parity test can't?
+18. After E9, which group dominates a step, and how close is it to the 700 GB/s practical limit?
+
 ---
 
 ## Part 6: Where the time goes now, and what's next
 
-### 6.1 The budget after E3 (libero, device)
+### 6.1 The budget after E9 (libero, device)
+
+| Stage | Measured | Ideal *(estimate)* | Measured ÷ ideal | Gap |
+|---|---|---|---|---|
+| Prefix (SigLIP + Gemma, 544 tokens) | 16.8 ms | ~13 ms | 1.29× | ~3.8 ms |
+| 10 denoising steps (0.63 GB each) | 10.0 ms | ~7.7 ms | 1.29× (1.11× at 700 GB/s) | ~2.3 ms |
+| Total | 26.8 ms | ~20.7 ms | 1.29× | ~6.1 ms |
+
+Outside the device: end-to-end is 29.8 ms, so ~3.0 ms per request is host work (§2.1).
+
+<details><summary>The budget after E3 (for comparison)</summary>
+
 
 | Stage | Measured | Ideal *(estimate)* | Measured ÷ ideal | Gap |
 |---|---|---|---|---|
@@ -593,6 +660,8 @@ Inside the trace (10 steps, 30.0 ms): `fusion` kernels 23.2 ms (most of the matm
 matmuls (`bitcast_add_fusion`) 4.1 ms, SigLIP's 27 layers' fused adds (`add_add_fusion`, inferred from the
 count) 1.65 ms, everything else small. No idle time.
 
+</details>
+
 ### 6.2 How the story changed
 
 ```
@@ -601,10 +670,11 @@ openpi       36.7 ms ███████████████████�
 E0           29.2 ms ████████████████      14.0 ms ████████   compiler: B8 slicing gone
 E2           20.5 ms ███████████           13.7 ms ████████   −256 image tokens, batched SigLIP
 E3           16.7 ms █████████             13.8 ms ████████   −168 padding tokens
+E9           16.8 ms █████████             10.0 ms ██████     −0.23 GB read per step
 ```
 
-The prefix has shrunk by 55%. The steps have barely moved since E0. **The denoising loop is now 45% of the
-time and the furthest from its ideal.**
+The prefix has shrunk by 54% since openpi, the steps by 38%. Until E9 the steps had barely moved; E9 was
+the first change aimed at them, and it found its waste by counting bytes (§6.4), not by timing.
 
 ### 6.3 Next: the denoising step's memory bandwidth
 
@@ -643,7 +713,7 @@ its time and the bytes it moves (XLA's own count), so time ÷ bytes gives each l
 **Why it matters.** "Stream the weights faster" could now win only ~1.3 ms. But the adaRMS output depends only
 on the timestep `t`, and the `t` schedule (1.0, 0.9, …, 0.1) is the same for every request. If those values
 were computed once at load, each step would skip 0.23 GB of reads: ~3.6 ms per inference *(estimate)*. That's
-the open question in `docs/phase3-results.md` § "Denoising step breakdown".
+the open question in `docs/phase3-results.md` § "Denoising step breakdown". *E9 did it (§5.6): −3.7 ms.*
 
 **Lesson.** For a memory-bound kernel, check **bytes** against a budget, not just time against an ideal. A
 wrong byte count looks exactly like a slow kernel.
@@ -660,6 +730,20 @@ The total includes the prefix (SigLIP and Gemma), which runs once. The tool time
 step's own `while` runs. As a cross-check, the benchmark's split (10-step − 1-step) ÷ 9 gives 1.372 ms
 against the tool's 1.366 ms.
 </details>
+
+### 6.5 After E9: what's left (2026-12-11)
+
+Nothing big is left that keeps the answers identical:
+- **The steps:** the MLP (two thirds of a step) already reads at 700 GB/s. Bringing the attention
+  projections from ~600 to 700 GB/s would save ~0.4 ms per inference; the whole step at 700 GB/s, ~0.9 ms.
+- **The prefix:** 1.29× its ideal, with each prompt token already costing about its arithmetic (§5.5).
+- **The host:** ~3.0 ms per request between "numpy in" and "numpy out". Not part of the device target,
+  but it's what the robot waits for, and now the largest lossless gap.
+- **E8 (attention review):** attention over the KV cache is 1.6% of a step. Probably not worth doing.
+- **Freeing the adaRMS kernels from device memory** (0.23 GB): possible for an E9-only engine.
+
+The large wins left change the answers: quantizing the action expert (E4/E5) or fewer denoising steps
+(E6). They stay deferred unless you decide otherwise.
 
 ---
 
@@ -704,6 +788,16 @@ against the tool's 1.366 ms.
 18. **Random wrong results can be hardware.** Check outputs before timing, always.
 19. **A newer compiler can be worth more than a week of code.** JAX 0.5.3 → 0.12.1 removed B8 for free.
 
+**From E9**
+20. **For memory-bound code, count bytes, not just milliseconds.** The step looked slow; it was reading a
+    0.23 GB the estimate had missed. Removing it gave back 27% of the step.
+21. **"The same for every request" is waste, like "masked".** Anything that depends only on settings (here
+    the step count) can be computed once.
+22. **Replay the computation exactly.** The table uses the loop's real float32 times (0.79999995) and the
+    loop's own functions, and the parity numbers came out identical to E3's.
+23. **Poison what must not be read.** The NaN-kernel test proves the program never touches the kernels,
+    which a parity check can't.
+
 ---
 
 ## Part 8: A reading plan for the code
@@ -728,6 +822,9 @@ Read in this order. Each session takes about an hour.
 3. [buckets.py](../engine/models/pi05/buckets.py): E3.
 4. The tests that prove them: [engine/tests/test_e2_model.py](../engine/tests/test_e2_model.py),
    [engine/tests/test_e3_model.py](../engine/tests/test_e3_model.py), [engine/tests/test_buckets.py](../engine/tests/test_buckets.py).
+5. E9: `time_schedule`, `adarms_table` and `sample_actions` in [model.py](../engine/models/pi05/model.py),
+   then `ada_modulation` / `ada_rms_apply` and the `modulation` path of `suffix_forward` in
+   [gemma.py](../engine/models/pi05/gemma.py), then [engine/tests/test_e9_model.py](../engine/tests/test_e9_model.py).
 
 **Session 4: measuring**
 1. [reference/benchlib.py](../reference/benchlib.py): `time_calls`, `stage_split`.
@@ -844,12 +941,48 @@ prefix tokens), but the cache is a few MB against 620 MB of weights. The step is
 weights, and E3 doesn't touch the weights.
 </details>
 
+<details><summary>15. Why must time_schedule add float32 values one by one instead of using linspace?</summary>
+
+The loop's time is a float32 running sum: 1.0, then 1.0 + dt, then that + dt, each result rounded to
+float32. 0.1 has no exact float32 value, so the rounding errors build up: the third time is 0.79999995.
+`linspace` computes each value separately, with a single rounding, and gives 0.8. A table built
+at 0.8 would hold slightly different modulations from the ones the loop computed, so E9 wouldn't match E3
+exactly. Replaying the same additions gives the same numbers.
+</details>
+
+<details><summary>16. Why is the table an argument of the program rather than a constant inside it?</summary>
+
+A constant is part of the compiled program, so the program would then depend on the weights: a different
+checkpoint (libero vs droid, or a fine-tune) would need its own compile instead of a hit in the persistent
+compile cache, and 2.3 MB of numbers would be embedded in the program. As an argument, the table is data,
+like the params: the program depends only on shapes and dtypes, exactly as before E9.
+</details>
+
+<details><summary>17. What does the NaN test prove that the parity test can't?</summary>
+
+Parity shows E9's answers are close to E3's. It doesn't show *how* they were computed: a program that still
+read the kernels and threw the result away (or read them and used them) could pass. Filling the kernels with
+NaN makes any use visible, since NaN spreads through every operation. Identical, finite actions prove the
+program never uses them.
+</details>
+
+<details><summary>18. After E9, which group dominates a step, and how close is it to 700 GB/s?</summary>
+
+The MLP (gate, up and down matmuls): 0.654 of 0.993 ms, 66% of the step, reading 458 MB at 700 GB/s. That's
+the practical limit Phase 2 measured for this chip, so the MLP can't get faster without reading fewer bytes
+(that's quantization, which changes the answers).
+</details>
+
 ---
 
 ## Part 10: Terms introduced since the primer
 
 - **adaRMS norm:** the action expert's normalization layer, whose scale depends on the denoising time step
   (how the model knows which step it's on).
+- **adaRMS table (E9):** every adaRMS modulation one denoising run needs, computed once per step count and
+  passed into the compiled program.
+- **Byte budget:** the bytes a memory-bound piece of code must read, counted from the shapes. Compared with
+  what the trace says it moved.
 - **Bucket (prompt length bucket):** one of a few fixed prompt lengths (32, 64, 128, 200). A request runs at
   the smallest that holds its real tokens.
 - **Compilation cache (persistent):** compiled programs saved to disk, so a new process loads them in ~0.3 s

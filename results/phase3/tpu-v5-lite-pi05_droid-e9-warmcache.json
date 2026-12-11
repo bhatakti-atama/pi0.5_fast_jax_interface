@@ -1,0 +1,99 @@
+{
+  "metadata": {
+    "device_kind": "TPU v5 lite",
+    "platform": "tpu",
+    "jax_version": "0.12.1",
+    "jaxlib_version": "0.12.1",
+    "openpi_commit": "unknown",
+    "project_commit": "f0ecba1984d09d46f82c9be9f98a573bd14e3092",
+    "xla_flags": "",
+    "libtpu_init_args": " --xla_tpu_use_enhanced_launch_barrier=true",
+    "date_utc": "2026-12-11T11:24:11+00:00",
+    "config": "pi05_droid",
+    "label": "e9-warmcache",
+    "variant": "e9"
+  },
+  "results": {
+    "device": {
+      "num_steps_10": {
+        "p50": 27.389488499466097,
+        "p90": 27.531276100307878,
+        "p99": 27.799888509698576,
+        "max": 27.965848999883747,
+        "mean": 27.40490641499946,
+        "n": 200
+      },
+      "num_steps_1": {
+        "p50": 18.346564500006934,
+        "p90": 18.439192000460025,
+        "p99": 18.572967099553352,
+        "max": 18.678188000194496,
+        "mean": 18.35587698998097,
+        "n": 200
+      },
+      "stage_split": {
+        "per_step_ms": 1.0047693332732404,
+        "prefix_ms": 17.341795166733693
+      },
+      "first_call_after_warmup_ms": {
+        "num_steps_10": 27.36761899996054,
+        "num_steps_1": 18.39078899956803
+      },
+      "fixture": "f00",
+      "bucket": 64
+    },
+    "warmup_ms": 3938.5845549995793,
+    "per_bucket": [
+      {
+        "bucket": 64,
+        "num_steps_10": {
+          "p50": 27.381773999877623,
+          "p90": 27.518049900118058,
+          "p99": 27.640624100586138,
+          "max": 27.99821900043753,
+          "mean": 27.40125831498517,
+          "n": 200
+        }
+      },
+      {
+        "bucket": 128,
+        "num_steps_10": {
+          "p50": 28.89943750005841,
+          "p90": 29.01290890031305,
+          "p99": 29.217095089670693,
+          "max": 29.56390800045483,
+          "mean": 28.912653605007108,
+          "n": 200
+        }
+      },
+      {
+        "bucket": 200,
+        "num_steps_10": {
+          "p50": 30.459383499419346,
+          "p90": 30.582926899933227,
+          "p99": 30.81775449973975,
+          "max": 30.974786000115273,
+          "mean": 30.473761860002924,
+          "n": 200
+        }
+      }
+    ],
+    "end_to_end": {
+      "p50": 30.183733500052767,
+      "p90": 30.410877100348443,
+      "p99": 31.289351089417323,
+      "max": 31.494377999479184,
+      "mean": 30.21896048004237,
+      "n": 200
+    },
+    "peak_memory_bytes": 6779875840,
+    "ideal": {
+      "prefix_ms": null,
+      "suffix_total_ms": null,
+      "total_ms": null,
+      "measured_over_ideal": null
+    },
+    "load_ms": 7535.7326899993495,
+    "compile_cache_dir": "/root/.cache/pi05_engine/jax_cache"
+  }
+}

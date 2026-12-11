@@ -315,7 +315,8 @@ Every step follows the same verification rules:
 | E5 | **W4A16 action expert** (Pallas kernel from Lab 3) | B3 | lossy | suffix ~−65% |
 | E6 | **Denoising step count sweep** (10 → 8 → 5 → 3) | B4 | lossy | suffix time scales with step count |
 | E7 | **Prefix W8A16 / W8A8** for Gemma 2B + SigLIP; W8A8 uses v5e/v6e int8 MXUs | B6 | lossy (W8A8 riskiest) | W8A16: small; W8A8: up to ~2× prefix compute |
-| E8 | **Attention review:** suffix-to-prefix attention with MQA; a Pallas kernel only if the trace shows it matters | — | lossless | likely small |
+| E8 | **Attention review:** suffix-to-prefix attention with MQA; a Pallas kernel only if the trace shows it matters | — | lossless | likely small. *E9 trace: attention over the KV cache is 1.6% of a denoising step (0.016 ms)* |
+| E9 ✅ | **Precomputed adaRMS modulation** (added 2026-12-11 after the denoising step breakdown): the action expert's adaRMS `cond @ kernel` depends only on the timestep, so compute it once per step count and pass the table in; each step stops reading 0.23 GB of kernels | — | lossless | ~−0.36 ms per step. **Measured 2026-12-11: libero 30.5 → 26.8 ms p50 (−12%), droid 31.2 → 27.4 ms (−12%), parity unchanged (identical worst-case numbers to E3)** |
 
 **Target** (reviewed after Phase 1, kept): on a v5e-1 with `pi05_libero`,
 device p50 ≤ 30 ms and p99 ≤ 1.15 × p50, using only changes that pass §7.3.
@@ -327,8 +328,11 @@ Phase 1 check: stock openpi measures 52.7 ms p50 (1.7× its ideal), with p99 onl
 overhead alone (E1) can't reach it. It needs fewer FLOPs and fewer bytes as well:
 E2/E3 for the prefix, E4/E5 for the suffix.
 
+*Outcome (2026-12-11):* met without quantization. E2/E3 cut the prefix, and E9 cut the suffix's bytes
+losslessly (the adaRMS kernels the Phase 1 estimate missed): 26.8 ms p50 on v5e.
+
 **Phase 3 definition of done:**
-- [x] E0–E3 merged, each passing the lossless rule, with p50/p99 deltas
+- [x] E0–E3 and E9 merged, each passing the lossless rule, with p50/p99 deltas
       recorded.
       E0 done 2026-12-07: lossless on CPU and TPU, device p50 43.2 ms on v5e
       (openpi 52.7 ms; the gap is most likely XLA 0.12.1 vs 0.5.3, see
@@ -339,6 +343,8 @@ E2/E3 for the prefix, E4/E5 for the suffix.
       31.2 ms (droid) on v5e. The ≤ 30 ms libero target is missed by 0.5 ms
       (p99 30.9 ms meets its 1.15 × p50 rule); the denoising steps' memory bandwidth
       is the next target.
+      E9 done 2026-12-11: lossless on CPU and TPU, device p50 26.8 ms (libero) and 27.4 ms
+      (droid) on v5e. **The ≤ 30 ms libero target is met** (p99 27.05 ms = 1.01 × p50).
 - [ ] E4 and E5 evaluated with the full lossy procedure; result and decision
       (default on/off) written down.
 - [ ] E6–E8 evaluated or explicitly deferred with a reason.

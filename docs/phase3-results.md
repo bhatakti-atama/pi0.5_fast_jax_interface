@@ -535,7 +535,8 @@ the speed.
 
 ### What this tells the next step
 
-**An open question for the user: precompute the adaRMS modulation.** The modulation (`cond @ kernel + bias`)
+**An open question for the user: precompute the adaRMS modulation.** *(Done as E9, below: −3.7 ms on
+both configs, parity unchanged.)* The modulation (`cond @ kernel + bias`)
 depends only on the timestep `t`, through the time MLP. It doesn't depend on the images, the prompt or the
 noisy actions. The `t` values are fixed by `num_steps`: 1.0, 0.9, …, 0.1 for 10 steps. So every request
 computes the same 10 × 37 modulation vectors, reading 0.23 GB of kernels per step to do it.
@@ -550,3 +551,155 @@ computes the same 10 × 37 modulation vectors, reading 0.23 GB of kernels per st
   about the inputs changes.
 - **Memory:** device memory goes up by a few MB, or down if the adaRMS kernels can then be dropped from the
   device (they would only be read once, at load).
+
+## E9: precomputed adaRMS modulation (2026-12-11)
+
+E9 stops reading the adaRMS kernels on every denoising step. For a given step count, the engine computes
+every modulation the loop will need (`cond @ kernel + bias` for each of the 37 adaRMS norms, at each of the
+loop's times) once, with its own small jitted program, and passes the table into the compiled program as an
+argument. Each step then reads its row of 37 × 3072 values instead of 37 kernels of [1024, 3072]. Code:
+`time_schedule`, `adarms_table` and `sample_actions` in [model.py](../engine/models/pi05/model.py), the
+`modulation` path in `suffix_forward` ([gemma.py](../engine/models/pi05/gemma.py)), `Pi05Engine._table`
+([engine.py](../engine/models/pi05/engine.py)). Plan:
+[2026-12-11-phase3-e9-precomputed-adarms.md](superpowers/plans/2026-12-11-phase3-e9-precomputed-adarms.md).
+
+Why it's lossless: the modulation depends only on the timestep, through the time MLP; the images, the
+prompt and the noisy actions never reach it. The timesteps are fixed by `num_steps`. The table replays the
+loop's float32 running sum exactly (for 10 steps the third time is 0.79999995, not 0.8), and it is built by
+the same functions, with the same dtypes and shapes, that the loop used. Nothing is removed: any step count
+works, each with its own table (~0.23 MB per step), built during `warmup()`. A test runs E9 with every
+adaRMS kernel replaced by NaN and gets the same actions, so the program doesn't read them at all.
+
+Measured on a TPU v5e-1 (`TPU v5 lite`), JAX 0.12.1, project commit `f0ecba1`, the same `LIBTPU_INIT_ARGS`
+as E3. TPU tests: 2 of 2 passed.
+
+### Results
+
+| | `pi05_libero` | `pi05_droid` |
+|---|---|---|
+| Bucket used | 32 | 64 |
+| Device p50 / p99 | **26.79 / 27.05 ms** (E3 30.50 / 30.90) | **27.39 / 27.62 ms** (E3 31.21 / 32.05) |
+| Change vs E3 | **−3.71 ms (−12%)** | **−3.82 ms (−12%)** |
+| Prefix / per step | 16.77 ms / 1.001 ms (E3 16.73 / 1.377) | 17.39 ms / 1.000 ms (E3 17.42 / 1.380) |
+| End-to-end p50 / p99 | 29.80 / 31.47 ms (E3 33.30 / 34.31) | 30.15 / 30.60 ms (E3 34.19 / 35.27) |
+| TPU parity, worst max_abs / rel_l2 | 0.0092 / 0.0039: 69% / 45% of floor, **pass** (= E3) | 0.177 / 0.0126: 69% / 53% of floor, **pass** (= E3) |
+| CPU parity, worst max_abs / rel_l2 | 0.0065 / 0.0053: 48% / 61%, pass (= E3) | 0.112 / 0.0184: 44% / 78%, pass (= E3) |
+| Warmup, cold / warm compilation cache (8 programs + 2 tables) | 26.6 s / 2.31 s | 25.7 s / 3.94 s |
+| First call after warmup | 26.8 ms (= a normal call) | 27.3 ms |
+| Peak device memory | 6.780 GB (E3 6.781) | 6.780 GB (E3 6.781) |
+
+- **All the gain is in the denoising steps: −0.376 ms per step (libero), −0.380 (droid).** The plan
+  estimated −0.358 ms per step and ~−3.6 ms per inference; the measured gain is ~4% larger (see the
+  trace below for why). The prefix didn't move.
+- **The worst-case parity numbers are identical to E3's, on TPU and CPU, to every printed digit.** The
+  table reproduces the values the loop computed.
+- **Peak device memory didn't change** (−0.8 MB). The tables are ~2.5 MB for the 1- and 10-step programs,
+  and the adaRMS kernels stay on the device because E3 shares the same params (see "Not done" below).
+
+### The ≤ 30 ms target: met
+
+Spec §7: on a v5e-1 with `pi05_libero`, device p50 ≤ 30 ms and p99 ≤ 1.15 × p50.
+
+- **p50: 26.79 ms. Met, with 3.2 ms (11%) to spare.**
+- p99: 27.05 ms, 1.01 × p50. Met.
+- droid, which the target doesn't name, is also under: 27.39 ms.
+
+Every step that got here is lossless: the engine gives openpi's answers within the noise floor, for both
+configs, on CPU and TPU.
+
+### Sweep: E3, E9, E3 again (one session)
+
+| Variant | libero p50 | libero parity | droid p50 | droid parity |
+|---|---|---|---|---|
+| `e3` | 30.52 ms | 69% / 45% | 31.16 ms | 69% / 53% |
+| **`e9`** | **26.77 ms (−3.74)** | 69% / 45% | **27.42 ms (−3.75)** | 69% / 53% |
+| `e3` again | 30.51 ms | same | 31.20 ms | same |
+| E3 run-to-run spread | 0.007 ms | | 0.042 ms | |
+
+The gain is ~500 times the session's noise for libero and ~90 times for droid. `e3` reproduces the E3 run
+of 12-10 (30.49 / 31.15 ms then).
+
+**Per-bucket (libero, fixture 0, 10 steps):** 26.77 / 27.42 / 28.98 / 30.47 ms at 32 / 64 / 128 / 200
+tokens, against E3's 30.47 / 31.15 / 32.65 / 34.29. The gain is the same 3.7–3.8 ms in every bucket, and a
+prompt token still costs ~0.020–0.024 ms. E9 changes the steps, not the prefix.
+
+### Trace (libero, 10 steps)
+
+| | E3 | E9 |
+|---|---|---|
+| Traced inference | 30.0 ms | 26.25 ms |
+| Traced inference, 1 step | 17.66 ms | 17.27 ms |
+| Per step, (10-step − 1-step) ÷ 9 | 1.372 ms | 0.998 ms |
+| Kernels per call | 5532 | 4520 |
+| `fusion` (generic) | 23.2 ms | 19.7 ms |
+| `bitcast_add_fusion` (18, Gemma prefix) | 4.09 ms | 4.11 ms |
+| `add_add_fusion` (27, SigLIP) | 1.65 ms | 1.65 ms |
+
+The trace folder held two profiles (10:55 and 11:38 UTC). The step breakdown used the 11:38 one, the same
+run as the trace summary JSON.
+
+**One step, from the step breakdown**
+([tpu-v5-lite-pi05_libero-e9-step-breakdown.json](../results/phase3/tpu-v5-lite-pi05_libero-e9-step-breakdown.json)):
+
+| Group | E3: bytes / time per step | E9: bytes / time per step | E9 rate | E9 share |
+|---|---|---|---|---|
+| MLP: gate, up, down | 457.7 MB / 0.654 ms | 457.7 MB / 0.654 ms | 700 GB/s | 65.8% |
+| Attention projections: q, kv, o | 181.3 MB / 0.300 ms | 181.3 MB / 0.301 ms | 602 GB/s | 30.3% |
+| adaRMS (kernels + norm) | 228.5 MB / 0.382 ms | **1.0 MB / 0.008 ms** | | 0.8% |
+| Attention over the KV cache | 32.3 MB / 0.015 ms | 32.3 MB / 0.016 ms | | 1.6% |
+| RoPE and unattributed | 2.1 MB / 0.014 ms | 2.1 MB / 0.014 ms | | 1.5% |
+| **Step** | **901.8 MB / 1.366 ms, 660 GB/s, 432 ops** | **674.3 MB / 0.993 ms, 679 GB/s, 342 ops** | | |
+
+- **The adaRMS group lost 0.374 ms per step:** the 0.358 ms of kernel reads the plan counted, plus
+  0.016 ms from the norm's own ops (0.024 → 0.008 ms). That's why the gain beat the estimate. Why the norm's
+  ops got cheaper wasn't looked into; they now take a row of the table instead of a fresh matmul result.
+- **Every other group is unchanged to within 1 µs.** E9 removed exactly what it targeted.
+- `budget_ratio` reads 0.78 because the tool's byte budget still counts the adaRMS kernels (233 MB). Without
+  them the budget is 632.9 MB, and the step moves 1.07× that (the same o-projection and KV-slice overcount
+  as in E3). The tool was left as is: the E3 budget is what E9 is compared against.
+
+### Where E9 stands against the ideal
+
+Same method as the step breakdown: prefix compute-bound at 197 TFLOP/s, each step bandwidth-bound on
+the 632.9 MB it must read now.
+
+| Stage | Ideal *(estimate)* | Measured (E9 benchmark) | Measured ÷ ideal |
+|---|---|---|---|
+| Prefix | ~13 ms | 16.8 ms | 1.29× |
+| 10 denoising steps | ~7.7 ms (10 × 0.633 GB at 819 GB/s) | 10.0 ms | 1.29× (1.11× at 700 GB/s) |
+| Total | ~20.7 ms | 26.8 ms | 1.29× |
+
+### What E9 tells the next step
+
+1. **The step is now at the streaming limit.** Two thirds of it is the MLP, at 700 GB/s: the rate Phase 2
+   reached and the practical limit for this chip. The attention projections run at ~600 GB/s; moving them
+   to 700 would save ~0.04 ms per step, ~0.4 ms per inference. Getting the whole step to 700 GB/s would save
+   ~0.9 ms per inference. Lossless headroom in the steps is now under 1 ms.
+2. **The prefix is 1.29× its ideal (~3.8 ms), and earlier measurements say it already runs near peak per
+   token** (E3's 22 µs per token). What's left there is spread across SigLIP, attention and the norms.
+3. **Host time is now the largest lossless gap:** end-to-end is 29.8 ms against 26.8 ms on the device, so
+   ~3.0 ms per request goes to preprocessing, transfer and postprocessing on the host. It's outside the
+   spec's device target, but it's what a robot waits for.
+4. **E8 (attention review) looks small:** attention over the KV cache is 1.6% of a step (0.016 ms). That's
+   a reason to defer it, for the user to decide.
+5. **The bigger remaining wins all change numerics:** quantizing the action expert (E4/E5) or fewer steps
+   (E6). Both stay deferred (spec §8) unless the user brings them back.
+
+**Not done:** freeing the adaRMS kernels (0.23 GB) from device memory once the tables are built. E3 and
+older variants still need them, and engines share one copy of the params. It could be a follow-up for an
+E9-only deployment; at batch size 1 memory isn't the limit (6.8 of 16 GB in use).
+
+### Lessons from E9
+
+1. **"Same for every request" is the same kind of waste as "masked".** E2 and E3 removed work no valid token
+   used; E9 removed work whose answer never changes between requests. Both are free once you see them.
+2. **The byte budget found it, not the clock.** E3's 1.37 ms step looked like slow streaming. Counting bytes
+   showed a 0.23 GB read no estimate had included, and removing it gave 27% of the step back.
+3. **Replay the computation, don't reconstruct it.** The table uses the loop's exact float32 times
+   (0.79999995, not 0.8) and the loop's own functions. The parity numbers came out identical to E3's.
+4. **Make the fallback impossible, not just unlikely.** E9 raises if the table is missing or built for a
+   different step count, rather than silently reading the kernels again or reusing a row: JAX doesn't fail on
+   an out-of-range index, it clamps.
+5. **A test that poisons the inputs proves absence.** Parity shows E9 is close to E3; the NaN-kernel test
+   shows the program never reads the kernels at all.
+

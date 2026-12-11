@@ -258,6 +258,8 @@ Using the formulas above, with weights in bf16 (2 bytes) *(all estimates)*:
     0.23 GB of adaRMS kernels (two [1024, 3072] per layer, which this estimate missed) and ~10 MB of KV
     cache. The trace shows 0.90 GB moved per step at ~660 GB/s. See `docs/phase3-results.md`,
     "Denoising step breakdown".
+  - *Since E9 (2026-12-11):* the adaRMS output depends only on the timestep, so the engine computes it once
+    per step count. A step now reads **~0.63 GB**, moves 0.67 GB at ~680 GB/s, and takes 0.99 ms (was 1.37).
 - Intensity ≈ 50, below every chip's ridge → **memory-bound**
 - ×10 steps → **6.4 GB** read in total. The action expert's weights get pulled
   from HBM ten times.
@@ -272,6 +274,7 @@ Ideal-case times (the "speed of light"; real code is slower):
 | TPU v5e, *measured* (Phase 1) | 36.7 ms | 16.0 ms | **52.7 ms** |
 | TPU v5e, engine E3, *measured* (2026-12-10) | 16.7 ms | 13.8 ms | **30.5 ms** |
 | TPU v5e, ideal for E3's smaller workload *(estimate)* | ~13 ms | ~7.8 ms | **~21 ms** |
+| TPU v5e, engine E9, *measured* (2026-12-11) | 16.8 ms | 10.0 ms | **26.8 ms** |
 | TPU v6e | ~5 ms | ~4 ms | **~9 ms** |
 
 The first measured rows come from Phase 1 ([docs/phase1-baseline.md](phase1-baseline.md)). The E3 rows

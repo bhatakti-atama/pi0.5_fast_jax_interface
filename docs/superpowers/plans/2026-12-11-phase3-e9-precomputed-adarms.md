@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Tasks 1–4 done (2026-12-11; CPU parity passes, identical to E3 on CPU). Task 5 waits for the Colab run. Scope: roadmap step **E9** (new; E4–E8 already name other steps). Lossless.
+**Status:** done (2026-12-11). Measured on v5e: libero 30.5 → 26.8 ms p50, droid 31.2 → 27.4 ms, parity identical to E3's; the ≤ 30 ms target is met. Results: [phase3-results.md § E9](../../phase3-results.md#e9-precomputed-adarms-modulation-2026-12-11). Scope: roadmap step **E9** (new; E4–E8 already name other steps). Lossless.
 
 **Goal:** Stop reading the adaRMS kernels (0.23 GB) on every denoising step. Their output depends only on the timestep, so compute it once per step count and pass the result into the compiled program as a small table. Measure E9 against E3 in one Colab session.
 
@@ -45,6 +45,18 @@ E9 changes where the modulation is computed, not what is computed. It must pass 
 - **Per step:** −0.358 ms (the `gemma.py:59` rows), from 1.37 to ~1.01 ms.
 - **Per inference:** ~−3.6 ms, so libero 30.5 → ~27 ms and droid 31.2 → ~27.6 ms.
 - **Device memory:** +2.3 MB per step count (10 × 37 × 3072 bf16).
+
+## As built (2026-12-11)
+
+- The loop's step counter is added only when a table is used, so E3's (and E0's) TPU program is
+  byte-identical to before this plan (checked by lowering both at the base commit and after).
+- In E9, `suffix_forward` drops the adaRMS kernels from what the layer scan slices, rather than relying on
+  XLA to remove unused reads.
+- Beyond the plan: `sample_actions` also raises if the table was built for another step count. JAX clamps
+  out-of-range indices, so a short table would otherwise reuse its last row without any error.
+- The TPU run used commit `f0ecba1` (Task 4 plus that fix). The trace folder held two profiles; the step
+  breakdown used the one matching the trace summary (11:38 UTC).
+- Measured gain: −0.376 ms per step (estimate −0.358): the norm's own ops also got cheaper (0.024 → 0.008 ms).
 
 ## Global Constraints
 
