@@ -230,6 +230,11 @@ def sample_actions(
         raise ValueError("options have precompute_adarms=True, but no table was given: "
                          "pass the AdaRMSTable from make_adarms_table_fn(cfg, num_steps)")
     table = adarms if opts.precompute_adarms else None
+    if table is not None and (table.layers.shape[0], table.final.shape[0]) != (num_steps, num_steps):
+        # JAX clamps out-of-range indices instead of failing, so a shorter table would silently
+        # reuse its last row for the remaining steps. Shapes are known at trace time: check here.
+        raise ValueError(f"the AdaRMSTable has {table.layers.shape[0]} rows, but this program runs "
+                         f"num_steps={num_steps}: build it with make_adarms_table_fn(cfg, {num_steps})")
     kv_cache, prefix_mask = compute_prefix(params, cfg, inp, opts)
     dt = -1.0 / num_steps
 

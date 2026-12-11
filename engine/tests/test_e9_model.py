@@ -155,3 +155,12 @@ def test_e3_ignores_table_argument():
     table = model.make_adarms_table_fn(cfg, 3)(params)
     fn = model.make_sample_fn(cfg, 3, VARIANTS["e3"])
     np.testing.assert_array_equal(np.asarray(fn(params, inp, noise, table)), np.asarray(fn(params, inp, noise)))
+
+
+def test_e9_with_table_for_other_step_count_raises():
+    # JAX clamps out-of-range indices, so a 3-row table in a 10-step loop would silently reuse
+    # row 2 for steps 3-9: wrong actions, no error. Refuse it at trace time instead.
+    cfg, params, inp, noise = _setup()
+    table3 = model.make_adarms_table_fn(cfg, 3)(params)
+    with pytest.raises(ValueError, match="num_steps"):
+        model.make_sample_fn(cfg, 10, VARIANTS["e9"])(params, inp, noise, table3)

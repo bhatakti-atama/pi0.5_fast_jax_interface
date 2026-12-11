@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** planned (2026-12-11). Scope: roadmap step **E9** (new; E4–E8 already name other steps). Lossless.
+**Status:** Tasks 1–4 done (2026-12-11; CPU parity passes, identical to E3 on CPU). Task 5 waits for the Colab run. Scope: roadmap step **E9** (new; E4–E8 already name other steps). Lossless.
 
 **Goal:** Stop reading the adaRMS kernels (0.23 GB) on every denoising step. Their output depends only on the timestep, so compute it once per step count and pass the result into the compiled program as a small table. Measure E9 against E3 in one Colab session.
 
