@@ -144,3 +144,35 @@ def step_table(ops: list[dict], windows: list[tuple[float, float, int]]) -> dict
         "ops_without_bytes": no_bytes / n,
         "rows": rows,
     }
+
+
+_BF16 = 2  # bytes per value; the trace shows the expert's stacked weights and the KV cache are bf16
+
+
+def byte_budget(cfg, prefix_len: int) -> dict[str, int]:
+    """Bytes one denoising step must read from HBM: the action expert's weights plus the KV cache.
+
+    Each step runs all 18 expert layers once, and its weights don't fit on-chip (VMEM is 128 MiB),
+    so every step reads all of them again. Groups (with the gemma.py code that reads them):
+    - attention: q, kv and o projections (`_qkv`, `_attend`);
+    - mlp: the gate/up pair and the down projection (`_mlp`);
+    - adarms: 2 adaRMS norms per layer plus the final one (`ada_rms_norm`). Each has a
+      [width, 3·width] kernel and a [3·width] bias: the time embedding becomes 3 vectors
+      (scale, shift, gate). The old "0.62 GB per step" figure left these out;
+    - kv_cache: every layer's cached prefix keys and values, which the action tokens attend to.
+    Left out: action in/out projections and the time MLP (< 5 MB together).
+    """
+    e = cfg.expert
+    w, layers = e.width, e.depth
+    q = layers * e.num_heads * w * e.head_dim
+    kv = layers * 2 * e.num_kv_heads * w * e.head_dim
+    o = layers * e.num_heads * e.head_dim * w
+    gating = layers * 2 * w * e.mlp_dim
+    linear = layers * e.mlp_dim * w
+    one_norm = w * 3 * w + 3 * w  # kernel + bias
+    adarms = (layers * 2 + 1) * one_norm
+    cache = layers * prefix_len * e.num_kv_heads * e.head_dim * 2  # k and v
+    budget = {"attention": q + kv + o, "mlp": gating + linear, "adarms": adarms, "kv_cache": cache}
+    budget = {k: v * _BF16 for k, v in budget.items()}
+    budget["total"] = sum(budget.values())
+    return budget

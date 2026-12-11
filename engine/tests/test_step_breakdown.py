@@ -120,3 +120,15 @@ def test_step_table_zero_time_row():
         if o["name"] == "fusion.1":
             o["dur"] = 0
     assert _row(_table(ops), "gemma.py:59")["gb_per_s"] is None
+
+
+def test_byte_budget_pi05_libero():
+    from models.pi05.config import get_config
+
+    b = step_breakdown.byte_budget(get_config("pi05_libero"), prefix_len=544)  # 512 image tokens + bucket 32
+    assert b["attention"] == 169_869_312  # q 75_497_472 + kv 18_874_368 + o 75_497_472
+    assert b["mlp"] == 452_984_832  # gating 301_989_888 + linear 150_994_944
+    assert b["attention"] + b["mlp"] == 622_854_144  # the old "0.62 GB"
+    assert b["adarms"] == 233_011_200  # layers 226_492_416 + 221_184, final 6_291_456 + 6_144
+    assert b["kv_cache"] == 10_027_008
+    assert b["total"] == 865_892_352
