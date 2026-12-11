@@ -1,0 +1,146 @@
+"""Where does one denoising step's time go? A per-source-line table of a TPU trace.
+
+Run from engine/ (CPU is fine: this only reads a trace that a TPU run already recorded):
+  uv run python -m bench.step_breakdown --trace <...10step/plugins/profile/*/*.trace.json.gz> \
+      --summary ../results/phase3/tpu-v5-lite-pi05_libero-e3-trace-summary.json --prefix-len 544
+
+Why this exists: the E3 trace said each denoising step takes 1.37 ms, and the write-up guessed
+the step reads its ~0.62 GB of weights slowly. Time alone can't tell "slow reads" from "more
+reads than we thought". A step is memory-bound (primer §2.2): its time is bytes moved ÷ the
+rate they move at. So this tool gets both numbers for every kernel in the step.
+
+How the step shows up in the compiled program: `jax.lax.while_loop` over the denoising steps
+becomes an XLA `while` op, and inside it the `lax.scan` over the action expert's 18 layers is
+another `while`. In a trace of the 10-step program, the scan's `while` runs exactly 10 times
+per inference: one run = one denoising step. That's how `step_windows` finds it, without
+hard-coding an op name that changes between compiles.
+
+What the TPU trace gives for each op (in its `args`): `bytes_accessed` (XLA's cost-model count
+of HBM bytes read + written, not a hardware counter), `model_flops`, `hlo_category` and `source`
+(the Python file:line that produced it).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+import models.pi05  # noqa: F401  (puts reference/ on sys.path)
+from trace_summary import _exclusive_durations
+
+# A control-flow op's bytes_accessed counts its whole body, whose ops are counted one by one
+# already. Adding it too would count the same bytes twice.
+CONTROL_FLOW = frozenset({"while", "conditional", "call"})
+
+_EXAMPLE_CHARS = 300
+
+
+def device_rows(events: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(program runs, ops) from the device's "XLA Modules" and "XLA Ops" timeline rows, by start time."""
+    procs = {e["pid"]: e["args"]["name"] for e in events if e.get("ph") == "M" and e.get("name") == "process_name"}
+    device_pids = {pid for pid, name in procs.items() if name.startswith("/device:")}
+    threads = {
+        (e["pid"], e.get("tid")): e["args"]["name"]
+        for e in events
+        if e.get("ph") == "M" and e.get("name") == "thread_name" and e["pid"] in device_pids
+    }
+    rows = defaultdict(list)
+    for e in events:
+        if e.get("ph") == "X":
+            rows[threads.get((e["pid"], e.get("tid")))].append(e)
+    if not rows["XLA Modules"]:
+        raise ValueError("step_breakdown needs a TPU trace: no 'XLA Modules' row (GPU/CPU traces have none)")
+    by_ts = lambda e: e["ts"]  # noqa: E731
+    return sorted(rows["XLA Modules"], key=by_ts), sorted(rows["XLA Ops"], key=by_ts)
+
+
+def _category(op: dict) -> str:
+    return op.get("args", {}).get("hlo_category", "?")
+
+
+def step_windows(modules: list[dict], ops: list[dict], num_steps: int) -> list[tuple[float, float, int]]:
+    """(start µs, end µs, id of the while event) for every denoising step in the trace.
+
+    The step is the one `while` op (by exact name, e.g. `while.57`: every run of the same op
+    keeps its name) that runs exactly `num_steps` times in every program run.
+    """
+    whiles = [o for o in ops if _category(o) == "while"]
+    per_run = []  # one {while op name: count} per program run
+    for m in modules:
+        counts: dict[str, int] = defaultdict(int)
+        for o in whiles:
+            if m["ts"] <= o["ts"] < m["ts"] + m["dur"]:
+                counts[o["name"]] += 1
+        per_run.append(counts)
+    families = set().union(*per_run)
+    steps = [f for f in families if all(run.get(f) == num_steps for run in per_run)]
+    if len(steps) != 1:
+        seen = ", ".join(f"{f}: {[run.get(f, 0) for run in per_run]}" for f in sorted(families))
+        raise ValueError(
+            f"expected exactly one while op running {num_steps} times per program run, found "
+            f"{len(steps)}. Counts per run: {seen or 'no while ops'}"
+        )
+    return [(o["ts"], o["ts"] + o["dur"], id(o)) for o in whiles if o["name"] == steps[0]
+            and any(m["ts"] <= o["ts"] < m["ts"] + m["dur"] for m in modules)]
+
+
+def step_table(ops: list[dict], windows: list[tuple[float, float, int]]) -> dict:
+    """Group the ops inside the step windows by (source line, category); totals per step."""
+    # Each op's own time (nested ops subtracted), with the same rule as trace_summary.summarize.
+    own: dict[int, float] = {}
+    by_row = defaultdict(list)
+    for o in ops:
+        by_row[(o["pid"], o.get("tid"))].append(o)
+    for row_ops in by_row.values():
+        own.update(zip(map(id, row_ops), _exclusive_durations(row_ops)))
+
+    groups: dict[tuple[str, str], dict] = {}
+    n = len(windows)
+    total_us = total_bytes = 0.0
+    n_ops = no_bytes = 0
+    for start, end, own_id in windows:
+        for o in ops:
+            if not (start <= o["ts"] < end) or id(o) == own_id:
+                continue
+            args = o.get("args", {})
+            cat = _category(o)
+            src = args.get("source", "?").rsplit("/", 1)[-1]
+            g = groups.setdefault((src, cat), {"us": 0.0, "bytes": 0, "flops": 0, "count": 0,
+                                               "example": args.get("long_name", o["name"])[:_EXAMPLE_CHARS]})
+            b = 0 if cat in CONTROL_FLOW else int(args.get("bytes_accessed", 0))
+            if "bytes_accessed" not in args and cat not in CONTROL_FLOW:
+                no_bytes += 1
+            g["us"] += own[id(o)]
+            g["bytes"] += b
+            g["flops"] += int(args.get("model_flops", 0))
+            g["count"] += 1
+            total_us += own[id(o)]
+            total_bytes += b
+            n_ops += 1
+
+    def rate(nbytes: float, us: float) -> float | None:
+        return nbytes / us / 1e3 if us > 0 else None  # bytes per µs ÷ 1e3 = GB/s
+
+    rows = [
+        {
+            "source": src,
+            "category": cat,
+            "count_per_step": g["count"] / n,
+            "ms_per_step": g["us"] / n / 1e3,
+            "mb_per_step": g["bytes"] / n / 1e6,
+            "gflop_per_step": g["flops"] / n / 1e9,
+            "gb_per_s": rate(g["bytes"], g["us"]),
+            "pct_of_step_time": 100.0 * g["us"] / total_us if total_us else 0.0,
+            "example": g["example"],
+        }
+        for (src, cat), g in groups.items()
+    ]
+    rows.sort(key=lambda r: r["ms_per_step"], reverse=True)
+    return {
+        "n_steps": n,
+        "ops_per_step": n_ops / n,
+        "ms_per_step": total_us / n / 1e3,
+        "mb_per_step": total_bytes / n / 1e6,
+        "gb_per_s": rate(total_bytes, total_us),
+        "ops_without_bytes": no_bytes / n,
+        "rows": rows,
+    }
