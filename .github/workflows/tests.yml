@@ -1,0 +1,23 @@
+# CPU checks on every push: the engine's tests (a tiny random-weight model, no checkpoint download) and
+# the TPU precheck, which compiles the real model's programs for a TPU from shapes alone (no TPU needed).
+# The real-checkpoint and TPU runs happen on Colab: see README "Reproduce".
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  engine-cpu:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --extra charts
+      - name: CPU tests (no checkpoint)
+        run: uv run pytest -m "not checkpoint" -q
+      - name: TPU precheck (cross-lowering, no TPU)
+        run: uv run python -m tools.precheck_tpu
