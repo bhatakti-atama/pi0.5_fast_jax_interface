@@ -1,7 +1,7 @@
 # π0.5 TPU inference engine — design
 
 Date: 2026-12-04
-Status: approved. Phase 1 complete (2026-12-05, results in [docs/phase1-baseline.md](../../phase1-baseline.md)); Phase 2 complete for Labs 1–2 (2026-12-07, results in [docs/phase2-lab.md](../../phase2-lab.md); Lab 3 deferred); Phase 3 in progress: E0 done (2026-12-07), E1 folded into E2, E2 done (2026-12-08); results in [docs/phase3-results.md](../../phase3-results.md).
+Status: approved. Phase 1 complete (2026-12-05, results in [docs/phase1-baseline.md](../../phase1-baseline.md)); Phase 2 complete for Labs 1–2 (2026-12-07, results in [docs/phase2-lab.md](../../phase2-lab.md); Lab 3 deferred); Phase 3 in progress: E0 done (2026-12-07), E1 folded into E2, E2 done (2026-12-08), E3 done (2026-12-10; libero 30.5 ms p50, 0.5 ms over the target); results in [docs/phase3-results.md](../../phase3-results.md).
 Background reading: [docs/primer.md](../../primer.md) (terms used here are defined there)
 
 ## 1. Intent
@@ -310,7 +310,7 @@ Every step follows the same verification rules:
 | E0 ✅ | **Parity engine:** checkpoint loader (orbax → engine param tree), lean π0.5 forward in plain JAX, same math as openpi. Benchmark harness in `engine/bench`. | — | lossless | ≈ baseline latency; this is the foundation |
 | E1 | **Overhead pass:** remove the per-layer weight slicing (B8), fixed-trip 10-step loop (try unrolled), inputs pre-placed on device, donate buffers, persistent compilation cache, review the trace for gaps | B5, B7, B8 | lossless | ~~up to ~11.6 ms~~ **at most ~1.3 ms on device** (E0 trace, 2026-12-07: JAX 0.12.1 already removed B8's slicing, 11.6 → 1.25 ms, and the program has no idle gaps); ~1.1 ms of host time outside it |
 | E2 ✅ | **Skip blank cameras:** active-camera count is a static config value; blank slots skip SigLIP and drop out of the prefix. Also E1's batched SigLIP and persistent compilation cache | B1 | lossless (masked tokens never got attention) | ~25% fewer prefix FLOPs. **Measured 2026-12-08: 43.2 → 34.2 ms p50 on v5e (−21%), both configs, parity pass** |
-| E3 | **Prompt length buckets** (e.g. 48/96/200), each compiled ahead of time | B2 | lossless | prefix FLOPs scale with real prompt length |
+| E3 ✅ | **Prompt length buckets** (e.g. 48/96/200), each compiled ahead of time | B2 | lossless | prefix FLOPs scale with real prompt length. **Measured 2026-12-10, buckets (32, 64, 128, 200): libero 34.2 → 30.5 ms p50 (−11%), droid 34.2 → 31.2 ms (−9%), parity pass; ~22 µs per prompt token** |
 | E4 | **W8A16 action expert:** first try XLA-native int8 weights (check whether XLA fuses the dequantize step into the matmul); use the Lab 3 Pallas kernel if it doesn't | B3 | lossy (small) | suffix ~−40% |
 | E5 | **W4A16 action expert** (Pallas kernel from Lab 3) | B3 | lossy | suffix ~−65% |
 | E6 | **Denoising step count sweep** (10 → 8 → 5 → 3) | B4 | lossy | suffix time scales with step count |
@@ -328,13 +328,17 @@ overhead alone (E1) can't reach it. It needs fewer FLOPs and fewer bytes as well
 E2/E3 for the prefix, E4/E5 for the suffix.
 
 **Phase 3 definition of done:**
-- [ ] E0–E3 merged, each passing the lossless rule, with p50/p99 deltas
+- [x] E0–E3 merged, each passing the lossless rule, with p50/p99 deltas
       recorded.
       E0 done 2026-12-07: lossless on CPU and TPU, device p50 43.2 ms on v5e
       (openpi 52.7 ms; the gap is most likely XLA 0.12.1 vs 0.5.3, see
       [docs/phase3-results.md](../../phase3-results.md)).
       E1 folded into E2 (§8). E2 done 2026-12-08: lossless on CPU and TPU,
       device p50 34.2 ms on v5e for both configs (−21% vs E0).
+      E3 done 2026-12-10: lossless on CPU and TPU, device p50 30.5 ms (libero) and
+      31.2 ms (droid) on v5e. The ≤ 30 ms libero target is missed by 0.5 ms
+      (p99 30.9 ms meets its 1.15 × p50 rule); the denoising steps' memory bandwidth
+      is the next target.
 - [ ] E4 and E5 evaluated with the full lossy procedure; result and decision
       (default on/off) written down.
 - [ ] E6–E8 evaluated or explicitly deferred with a reason.

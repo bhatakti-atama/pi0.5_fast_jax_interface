@@ -27,8 +27,10 @@ from Physical Intelligence. You give it:
 - **the robot's current state**: joint angles and similar values. In π0.5 these
   are turned into text-like tokens and added to the prompt.
 
-It returns an **action chunk**: the next 50 actions at once, each a vector of
-up to 32 numbers (joint targets, gripper, etc.). The robot carries out the
+It returns an **action chunk**: the next several actions at once, each a vector of
+up to 32 numbers (joint targets, gripper, etc.). The chunk length is the
+**action horizon**: 50 in openpi's base π0.5, but **10 for `pi05_libero` and 15
+for `pi05_droid`**, the two configs this project benchmarks. The robot carries out the
 chunk while the model computes the next one. Producing many actions per
 inference is called **action chunking**. It's the main reason a model this big
 can control a robot at all.
@@ -264,9 +266,15 @@ Ideal-case times (the "speed of light"; real code is slower):
 | RTX 3080, *measured* (Phase 1) | 120.6 ms | 40.8 ms | **161.4 ms** |
 | TPU v5e | ~23 ms | ~8 ms | **~31 ms** |
 | TPU v5e, *measured* (Phase 1) | 36.7 ms | 16.0 ms | **52.7 ms** |
+| TPU v5e, engine E3, *measured* (2026-12-10) | 16.7 ms | 13.8 ms | **30.5 ms** |
+| TPU v5e, ideal for E3's smaller workload *(estimate)* | ~13 ms | ~7.8 ms | **~21 ms** |
 | TPU v6e | ~5 ms | ~4 ms | **~9 ms** |
 
-The measured row comes from Phase 1 ([docs/phase1-baseline.md](phase1-baseline.md)). The prefix is 1.6× its
+The first measured rows come from Phase 1 ([docs/phase1-baseline.md](phase1-baseline.md)). The E3 rows
+come from [docs/phase3-results.md](phase3-results.md): the engine skips the blank camera and most of the
+prompt padding, so it does less work (544 prefix tokens instead of 968), and its own ideal drops to ~21 ms.
+Measured there: each prompt token costs ~22 µs on the v5e, close to the ~20 µs that 4 GFLOP per token at
+peak predicts. The prefix is 1.6× its
 ideal, the suffix 5.1×, so the denoising loop has the most waste relative to its ideal. On the v5e the prefix is
 1.6× its ideal and the suffix 2.1×; the 30 ms target is about the v5e's ideal for today's
 workload, so the engine has to do less work as well as waste less time.

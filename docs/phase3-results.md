@@ -299,3 +299,165 @@ isn't signed off for droid and stays only as a sweep variant. The tolerance wasn
 4. **One session, E0 first and last, gives tiny error bars:** 0.002–0.04 ms of spread against gains of 2–9 ms.
 5. **Another review before the TPU run paid off.** It found that a re-run would have recorded a warm cache as
    "cold", and that the sweep's first-call time wasn't a compile time.
+
+## E3: prompt length buckets (2026-12-10)
+
+E3 stops running every prompt as 200 tokens. The tokenizer still pads to 200, but the engine cuts the
+trailing padding down to the smallest of 32, 64, 128 or 200 tokens that holds the real tokens, before the
+call. Each of those 4 lengths is its own compiled program, and `Pi05Engine.warmup()` compiles all of them
+before the first request. Code: [engine/models/pi05/buckets.py](../engine/models/pi05/buckets.py) and
+`_prepare` / `warmup` in [engine.py](../engine/models/pi05/engine.py). Plan:
+[2026-12-08-phase3-e3-prompt-buckets.md](superpowers/plans/2026-12-08-phase3-e3-prompt-buckets.md).
+
+Why it's lossless: padding tokens have mask False. As attention keys they get softmax weight exactly 0, they
+come after every real token so they don't change any position, and the denoising steps never read them.
+Removing them changes only the matmul shapes. Nothing is removed: any prompt up to 200 tokens still runs (in
+the 200 bucket if it needs to), and a trim that would drop a real token raises an error.
+
+Real prompt lengths in the fixtures: `pi05_libero` 14–21 tokens (bucket 32), `pi05_droid` 48–57 (bucket 64;
+droid writes the robot state into the prompt). The prefix shrinks from 712 tokens to 544 (libero) and 576
+(droid).
+
+Measured on a TPU v5e-1 (`TPU v5 lite`), JAX 0.12.1, project commit `687070d`, the same `LIBTPU_INIT_ARGS`
+as E0. TPU tests: 2 of 2 passed.
+
+### Results
+
+| | `pi05_libero` | `pi05_droid` |
+|---|---|---|
+| Bucket used | 32 | 64 |
+| Device p50 / p99 | **30.50 / 30.90 ms** (E2 34.2 / 34.7) | **31.21 / 32.05 ms** (E2 34.2 / 34.5) |
+| Change vs E2 | **−3.7 ms (−11%)** | **−3.0 ms (−9%)** |
+| Prefix / per step | 16.73 ms / 1.377 ms (E2 20.5 / 1.37) | 17.42 ms / 1.380 ms (E2 20.4 / 1.38) |
+| End-to-end p50 / p99 | 33.30 / 34.31 ms (E2 37.2 / 38.7) | 34.19 / 35.27 ms (E2 37.0 / 38.6) |
+| TPU parity, worst max_abs / rel_l2 | 0.0092 / 0.0039: 69% / 45% of floor, **pass** | 0.177 / 0.0126: 69% / 53% of floor, **pass** |
+| CPU parity, worst max_abs / rel_l2 | 0.0065 / 0.0053: 48% / 61%, pass | 0.112 / 0.0184: 44% / 78%, pass |
+| Warmup, cold / warm compilation cache (8 programs) | 26.3 s / 2.39 s | 25.9 s / 2.30 s |
+| First call after warmup | 30.4 ms (= a normal call) | 31.2 ms |
+| Peak device memory | 6.78 GB (E2 6.73) | 6.78 GB (E2 6.73) |
+
+All the gain is in the prefix (−3.8 ms libero, −3.0 ms droid). The denoising steps didn't move.
+
+### The ≤ 30 ms target
+
+Spec §7: on a v5e-1 with `pi05_libero`, device p50 ≤ 30 ms and p99 ≤ 1.15 × p50.
+
+- **p50: 30.50 ms. Not met, by 0.50 ms (1.7%).**
+- p99: 30.90 ms, 1.01 × p50. Met.
+
+The trace below reads 30.0 ms per call, but the trace measures the program run only, while the benchmark
+also includes launching it and collecting the result (the same ~0.4–0.5 ms gap as in E0 and E2). The
+benchmark is the protocol, so the target stays unmet. The remaining ways to close it are below in
+"What E3 tells the next step".
+
+### Sweep: E2, E3, E2 again (one session)
+
+| Variant | libero p50 | libero parity | droid p50 | droid parity |
+|---|---|---|---|---|
+| `e2` | 34.29 ms | 59% / 53% | 34.26 ms | 46% / 60% |
+| **`e3`** | **30.49 ms (−3.80)** | 69% / 45% | **31.15 ms (−3.12)** | 69% / 53% |
+| `e2` again | 34.28 ms | same as first | 34.23 ms | same as first |
+| E2 run-to-run spread | 0.013 ms | | 0.031 ms | |
+
+The gain is about 300 times the session's own noise for libero and 100 times for droid. `e2` gives the same
+times and parity as the E2 run two days earlier, so E2 is still reproducible.
+
+### What one prompt token costs (per-bucket table)
+
+The same request (fixture 0), forced into each bucket from its own up to 200. Device p50, 10 steps.
+
+| Bucket | libero | droid | Added per extra token |
+|---|---|---|---|
+| 32 | 30.47 ms | | |
+| 64 | 31.15 ms | 31.21 ms | 0.021 ms (32 → 64) |
+| 128 | 32.65 ms | 32.68 ms | 0.023 ms (64 → 128) |
+| 200 | 34.29 ms | 34.28 ms | 0.023 ms (128 → 200) |
+
+- **Each prompt token costs ~0.022 ms (22 µs) on this TPU.** A rough check: one token through Gemma 2B
+  (~2 B weights in its 18 layers) is ~4 GFLOP, which takes ~20 µs at the v5e's 197 TFLOP/s peak. So the
+  prefix's matmuls run at ~90% of peak, and the extra tokens cost almost exactly their arithmetic.
+- **At 200 tokens, E3 is exactly E2** (34.29 vs 34.29 ms). Picking the bucket on the host costs nothing
+  measurable on the device.
+- **A finer grid wouldn't pay much.** libero's longest prompt is 21 tokens: a 24-token bucket would save
+  ~8 × 0.022 ≈ 0.2 ms. droid's longest is 57: a 60-token bucket would save ~0.1 ms. Neighbouring buckets
+  differ by 0.7–1.6 ms, and the configs' real lengths sit in the smallest bucket that fits, so the buckets
+  stay at (32, 64, 128, 200) (plan Task 5 rule: propose new buckets only if a finer grid pays > 1 ms).
+- **Long prompts are now cheap to support.** A 200-token prompt costs ~3.8 ms more than a 20-token one, and
+  only for the request that sends it.
+
+### Trace (libero, 10 steps)
+
+| | E2 | E3 |
+|---|---|---|
+| Traced inference | 33.8 ms | 30.0 ms |
+| Kernels per call | 5530 | 5532 |
+| `fusion` (generic) | 25.7 ms | 23.2 ms |
+| `bitcast_add_fusion` (18 kernels) | 5.33 ms | 4.09 ms |
+| `add_add_fusion` (27 kernels) | 1.66 ms | 1.65 ms |
+| All `dynamic-slice` | 0.08 ms | 0.07 ms |
+| Device idle per call | 0.001 ms | 0.001 ms |
+
+- **`bitcast_add_fusion` shrank by exactly the token ratio:** 4.09 / 5.33 = 0.77, and 544 / 712 = 0.76.
+  This fits the E2 trace's reading that these are Gemma's 18 big prefix matmuls (one per layer): they scale
+  with the number of prefix tokens.
+- **`add_add_fusion` didn't change.** Its 27 kernels match SigLIP's 27 layers, and SigLIP's work (512 image
+  tokens) is the same in E2 and E3. That's an inference from the kernel count, not a confirmed mapping.
+- **Per denoising step: (30.01 − 17.66) / 9 = 1.37 ms**, the same as E2. The steps read the action expert's
+  ~0.62 GB of weights at about 450 GB/s, ~55% of the 819 GB/s peak.
+- **Still no idle time.** Everything left is the model's own work.
+
+### Other measurements
+
+- **Warmup replaces the first-call compile.** E2 compiled 2 programs (10 and 1 steps) in ~6.4 s; E3 compiles
+  8 (4 buckets × 2 step counts) in ~26 s, about 3.3 s each. With the compilation cache warm it's ~2.3 s for
+  all 8. After warmup the first call takes the same time as any other call, so no request ever waits on a
+  compile, whichever bucket it lands in.
+- **Peak device memory rose by ~49 MB** (6.731 → 6.781 GB). Not looked into. The most likely cause is the
+  extra compiled programs and their scratch buffers. It's < 1% of the memory in use.
+- **Checkpoint load times** (5.0 s libero, 8.7 s droid cold; droid's warm-cache run took 24 s) vary a lot
+  between runs and aren't part of the protocol.
+
+### Where E3 stands against the ideal
+
+The ideal from Phase 1 (~31 ms) assumed the full 968-token prefix. With the same method (primer §2.5) for
+E3's work (SigLIP on 2 images = 512 tokens, Gemma on 544 tokens, the same 10 steps), the estimate becomes:
+
+| Stage | Ideal *(estimate)* | Measured | Measured ÷ ideal |
+|---|---|---|---|
+| Prefix (compute-bound) | ~13 ms (2.6 TFLOP at 197 TFLOP/s) | 16.7 ms | 1.29× |
+| 10 denoising steps (bandwidth-bound) | ~7.8 ms (10 × 0.62 GB at 819 GB/s) | 13.8 ms | **1.77×** |
+| Total | ~21 ms | 30.5 ms | 1.46× |
+
+The prefix is now close to its ideal and already very efficient per token. The steps have the largest gap
+in absolute terms (~6 ms) and relative terms (1.77×).
+
+### What E3 tells the next step
+
+1. **The prefix has little lossless work left to remove.** It runs only real camera slots and (nearly) only
+   real prompt tokens, at ~90% of peak per token. The remaining 3.7 ms gap to its ideal is spread over
+   SigLIP, attention and the norms.
+2. **The denoising steps are now the biggest target: 13.8 ms, 45% of the time, 1.77× their ideal.** Each
+   step reads the action expert's weights at ~450 GB/s. Phase 2 measured ~700 GB/s as this TPU's practical
+   streaming rate. At that rate a step would take ~0.89 ms, saving ~4.9 ms in total and taking libero to
+   roughly 25–26 ms *(estimate)*, well under the target, with the same numerics. That's the
+   memory-bandwidth work the spec keeps in scope (§8: memory first, quantization deferred).
+3. **Before writing any kernel, trace one step in detail.** The question is which of the step's ~450
+   kernels ((5532 − 1453) / 9 from the trace) read the weights slowly, and whether the time goes to the big matmuls or to the many small ops
+   between them (norms, RoPE, adaRMS gating, dtype conversions). Phase 2's lesson applies: XLA is hard to
+   beat on plain matmuls, so look for what XLA does wastefully first.
+
+### Lessons from E3
+
+1. **Padding is the same kind of waste as a blank camera.** Both are masked tokens that every layer still
+   processes. Spotting "masked but still computed" is a reliable way to find lossless wins.
+2. **Fixed shapes are the price of compiled code, and buckets are the compromise.** One shape wastes work;
+   one shape per length compiles all the time. A few buckets, all compiled at startup, get almost all of the
+   gain with no compile ever on the request path.
+3. **Measure the cost curve, not just the endpoint.** The per-bucket table gave a clean number (22 µs per
+   token), showed the prefix runs near peak, and settled the bucket question with data.
+4. **A step that "does nothing" at its largest setting is a free control.** E3 at bucket 200 matching E2 to
+   0.01 ms proved the bucketing machinery adds no device cost.
+5. **Report the target honestly.** 30.50 ms is within 2% of 30 ms, and the trace's 30.0 ms would look like a
+   pass, but the protocol measures what a caller sees. The step after E3 has a clear path to close the gap.
+6. **Keep old variants runnable.** The E2 Colab script had to name its sweep variants explicitly once E3
+   changed the defaults; otherwise it would have quietly run the wrong comparison.

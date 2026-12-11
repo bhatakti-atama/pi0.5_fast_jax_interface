@@ -2,7 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** not started (written 2026-12-08). Scope: roadmap step **E3** only.
+**Status:** done (2026-12-10). Scope: roadmap step **E3** only. Results: [docs/phase3-results.md](../../phase3-results.md) § E3.
+
+**As built:**
+- Implemented as planned. Deviations, all small: the E2 Colab script now names its sweep variants explicitly (the sweep's default changed to `e2 e3 e2`); one more existing engine test was updated for the new E3 default; the sweep keeps `first_call_ms` (no warmup there); `load()`'s docstring tells callers to call `warmup()`.
+- Measured on v5e: libero 34.2 → 30.5 ms p50, droid 34.2 → 31.2 ms; parity passes on CPU and TPU for both. The ≤ 30 ms target is missed by 0.5 ms.
+- The per-bucket table gives ~22 µs per prompt token; a finer grid would save ≤ 0.2 ms, so the buckets stay (32, 64, 128, 200).
+- Deferred minors from the final review: an all-False `token_mask` now raises (the tokenizer always emits BOS); inputs shorter than 200 tokens compile their own shape; the no-recompile tests count traces, not XLA compiles.
 
 **Goal:** Stop running every prompt as 200 tokens. Pad each prompt only up to the smallest of a few fixed lengths ("buckets") that holds it. Compile every bucket when the engine loads, so no request ever waits on a compile. Measure E3 against E2 in one Colab session.
 

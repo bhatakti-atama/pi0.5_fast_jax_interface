@@ -1,0 +1,18 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /content/pi05/engine/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /content/pi05/engine
+configfile: pytest.ini
+testpaths: tests
+collecting ... collected 111 items / 109 deselected / 2 selected
+
+tests/test_tpu.py::test_backend_is_tpu PASSED                            [ 50%]
+tests/test_tpu.py::test_tiny_engine_runs_on_tpu PASSED                   [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/jax/_src/cloud_tpu_init.py:90
+  /content/pi05/engine/.venv/lib/python3.12/site-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================ 2 passed, 109 deselected, 1 warning in 10.34s =================
