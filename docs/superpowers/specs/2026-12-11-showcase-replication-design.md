@@ -1,6 +1,6 @@
 # Showcase and replication: design
 
-**Date:** 2026-12-11. **Status:** proposed, waiting for the user's approval.
+**Date:** 2026-12-11. **Status:** approved by the user (2026-12-11), with the MIT license.
 
 ## Intent
 
@@ -106,7 +106,7 @@ observation, so it works without a robot. Its text appears in the README.
 push (~75 s), plus `tools.precheck_tpu` (TPU cross-lowering from shapes, no TPU or weights needed). It adds
 a badge to the README.
 
-**License and citation:** `LICENSE` (Apache-2.0, matching openpi; the user may pick another) and
+**License and citation:** `LICENSE` (MIT, the user's choice) and
 `CITATION.cff`. A "Licenses and data" section in the README covers the weights' terms and the LIBERO
 attribution.
 
@@ -123,6 +123,6 @@ through tests like any engine change and is listed in the plan.
 
 ## Open for the user
 
-- **License:** Apache-2.0 proposed (it matches openpi). MIT also works; it's the user's choice.
+- **License:** decided: MIT.
 - **Publishing:** pushing the 13+ local commits and the tag to GitHub happens only after the user approves
   it at the end.
