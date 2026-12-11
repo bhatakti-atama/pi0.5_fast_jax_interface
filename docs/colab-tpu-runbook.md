@@ -452,3 +452,74 @@ Download the new files from `MyDrive/pi05_engine/results/phase3/` (`*-e3-sweep.j
 - `ValueError: ... would drop real tokens` or `token_mask must be all real tokens first`: a request's
   prompt didn't fit the bucket logic. Send Claude the output.
 - Anything from Phase 3 / E2's and E0's lists above.
+
+# Phase 3 / E9 — precomputed adaRMS modulation
+
+Measures E9 against E3 in one session: a sweep runs E3, E9, then E3 again, with parity and timing for
+each. Then E9's own parity, its benchmark with a cold and then a warm compilation cache, and a trace.
+Both configs. The script has the same shape as E3's, so plan for about 50–65 minutes again.
+
+New this time: before the first request at each step count, the engine builds a small **adaRMS table**
+(the modulation for every step, ~0.23 MB per step). The benchmark's warmup builds them, so nothing
+changes in what you see; a table takes milliseconds.
+
+## Before you start (on your desktop)
+
+```bash
+cd ~/projects/pi0.5_fast_jax_interface
+(cd engine && uv run pytest -q -m "not checkpoint" && uv run python -m tools.precheck_tpu)   # CPU only
+bash reference/colab/pack.sh
+```
+The checks should end with `... passed` and 26 `OK  pi05_...` lines: for each config, e0 and e2 at 1
+and 10 steps, `e3 bucket=32|64|128|200 num_steps=10`, then `e9 bucket=32|64|128|200 num_steps=10` and
+`e9 bucket=200 num_steps=1`. Upload `pi05-engine.tar.gz` to `MyDrive/pi05_engine/`, replacing the old one.
+The TPU fixtures are already in `MyDrive/pi05_engine/results/fixtures/<config>/tpu/`.
+
+## Cells
+
+New notebook, **Runtime → Change runtime type → v5e-1 TPU** (E3 was measured on a v5e; another TPU type
+still works, but compare only within this session's sweep).
+
+**Cells 1 and 2:** the same as [Phase 3 / E0](#phase-3--e0-parity-engine) (Drive + code, then the engine environment).
+
+**Cell 3: tests, sweep, parity, benchmarks, trace (50–65 min, keep nothing else running)**
+```python
+!bash engine/colab/run_e9_tpu.sh /content/drive/MyDrive/pi05_engine/results
+```
+Expected, in order:
+- `== TPU tests`: `2 passed`.
+- `== pi05_libero: variant sweep`: three lines, `e3`, `e9`, `e3_repeat`, each
+  `parity PASS (...)  device p50/p99 ...`. Rough expectations: `e3` and `e3_repeat` ~30.5 ms; `e9`
+  ~27 ms *(estimate: −0.36 ms per denoising step)*. Then `e3 run-to-run spread: ...` and a
+  `wrote ...-e9-sweep.json` line. A `FAIL` means that variant doesn't match openpi; the script carries
+  on, but tell Claude.
+- `== pi05_libero: E9 parity`: `f00 done` … `f31 done`, then `PASS: ...`.
+- `== pi05_libero: E9 benchmark (compilation cache cold ...)`: as for E3, with lower latencies, the
+  `warmup` line, `bucket used: 32 tokens` and the per-bucket table.
+- `== pi05_libero: E9 benchmark again (... cache warm)`: the same latencies within noise; a much lower
+  `warmup` line.
+- The same four steps for `pi05_droid`: `e3` ~31.2 ms, `e9` ~27.6 ms *(estimate)*, `bucket used: 64 tokens`.
+- `== pi05_libero: trace E9`: `10 steps: wall ...` should be about 3.6 ms lower than E3's trace, then
+  `done`.
+
+## Disconnected?
+
+Re-run cells 1 and 2, then cell 3 with only the configs whose `...-e9-warmcache.json` isn't in
+`MyDrive/pi05_engine/results/phase3/` yet, e.g.
+`!bash engine/colab/run_e9_tpu.sh /content/drive/MyDrive/pi05_engine/results pi05_droid`.
+
+## Bringing results home
+
+Download the new files from `MyDrive/pi05_engine/results/phase3/` (`*-e9-sweep.json`, `*-parity-e9-tpu.json`,
+`*-e9.json`, `*-e9-warmcache.json`, `*-e9-trace-summary.json`, `tpu-tests-e9.log`) into the project's
+`results/phase3/`. Also download the trace folder
+`results/phase3/traces/*-e9-trace-summary-10step/`: Claude needs it for the step breakdown. Then ask
+Claude to finish E9 (Task 5: results write-up).
+
+## If something fails (Phase 3 / E9)
+
+- A sweep variant or the E9 parity says `FAIL`: send Claude the output. Don't re-run hoping it passes;
+  the TPU is deterministic run to run.
+- `ValueError: ... precompute_adarms ...`: an E9 program was called without its table. That's an engine
+  bug; send Claude the output.
+- Anything from Phase 3 / E3's, E2's and E0's lists above.
