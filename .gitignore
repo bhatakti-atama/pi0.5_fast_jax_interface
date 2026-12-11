@@ -1,7 +1,10 @@
 .superpowers/
 third_party/
 results/phase1/traces/
-results/fixtures/
+# Fixtures: only openpi's recorded answers (cpu/, tpu/) are committed; the rest is debugging data.
+results/fixtures/*/*
+!results/fixtures/*/cpu/
+!results/fixtures/*/tpu/
 __pycache__/
 .venv/
 .pytest_cache/
