@@ -31,7 +31,7 @@ from metrics import compare_sets
 from models.pi05.engine import Pi05Engine
 from models.pi05.options import VARIANTS, get_options
 
-DEFAULT_VARIANTS = ["e2", "e3", "e2"]
+DEFAULT_VARIANTS = ["e3", "e9", "e3"]
 
 
 def _one(engine: Pi05Engine, fixtures: list[Fixture], tolerance: dict, iters: int) -> dict:
@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None, results_root: Path = Path("../results"))
     p.add_argument("--fixtures", required=True, type=Path, help="openpi's fixtures from the same device type")
     p.add_argument("--floor", required=True, type=Path, help="noise-floor JSON giving the tolerance")
     p.add_argument("--iters", type=int, default=200)
-    p.add_argument("--label", default="e3-sweep")
+    p.add_argument("--label", default="e9-sweep")
     # choices: a typo fails here, before the checkpoint load, not minutes later.
     p.add_argument("--variants", nargs="+", choices=list(VARIANTS), default=DEFAULT_VARIANTS)
     args = p.parse_args(argv)

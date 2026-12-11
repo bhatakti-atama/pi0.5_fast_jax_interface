@@ -110,7 +110,7 @@ def test_bench_e2_has_no_per_bucket(tmp_path):
     assert r["per_bucket"] is None and r["device"]["bucket"] is None
 
 
-def test_bench_default_variant_is_e3(tmp_path, monkeypatch):
+def test_bench_default_variant_is_e9(tmp_path, monkeypatch):
     from fixtures import save_fixtures
     from models.pi05.options import VARIANTS
 
@@ -126,4 +126,4 @@ def test_bench_default_variant_is_e3(tmp_path, monkeypatch):
     monkeypatch.setattr(bench_engine, "Pi05Engine", FakeEngine)
     path = bench_engine.main(["--config", "tiny", "--fixtures", str(tmp_path / "fx"), "--iters", "2"],
                              results_root=tmp_path / "r")
-    assert seen == [VARIANTS["e3"]] and path.name == "cpu-tiny-e3.json"
+    assert seen == [VARIANTS["e9"]] and path.name == "cpu-tiny-e9.json"

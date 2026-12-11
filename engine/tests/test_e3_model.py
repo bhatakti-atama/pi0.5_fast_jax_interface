@@ -50,8 +50,8 @@ def _count_traces(monkeypatch) -> list:
 
 @pytest.mark.parametrize("n_real", [3, 4, 5, 8, 12])  # inside, boundary, next, boundary, last
 def test_e3_matches_e2_across_buckets(n_real):
-    e3 = tiny_engine()
-    assert e3.options == VARIANTS["e3"]  # the default is now E3
+    assert tiny_engine().options == VARIANTS["e9"]  # the default is now E9
+    e3 = tiny_engine().with_options(VARIANTS["e3"])
     e2 = e3.with_options(VARIANTS["e2"])
     inp = _inp(n_real)
     assert e3.bucket_for(inp) == pick_bucket(n_real, (4, 8, 12))

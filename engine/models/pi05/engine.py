@@ -29,15 +29,18 @@ SLOT_NAMES = ("base_0_rgb", "left_wrist_0_rgb", "right_wrist_0_rgb")  # openpi's
 
 class Pi05Engine:
     def __init__(self, cfg: Pi05Config, params: Params, preprocessor: Preprocessor,
-                 options: EngineOptions = VARIANTS["e3"]):
+                 options: EngineOptions = VARIANTS["e9"]):
         self.cfg = cfg
         self.params = params
         self.preprocessor = preprocessor
         self.options = options
         self._fns: dict[int, Callable] = {}  # one compiled program per num_steps, for these options
+        # E9: one adaRMS table per num_steps (~0.23 MB per step on the real configs), on the device.
+        # Per engine, not shared: with_options gives a fresh engine, and a non-E9 one never builds any.
+        self._tables: dict[int, model.AdaRMSTable] = {}
 
     @classmethod
-    def load(cls, config_name: str, options: EngineOptions = VARIANTS["e3"]) -> Pi05Engine:
+    def load(cls, config_name: str, options: EngineOptions = VARIANTS["e9"]) -> Pi05Engine:
         """Load weights and preprocessing. Doesn't compile anything: call `warmup()` once at startup,
         or the first request in each prompt bucket pays a compile (seconds on a TPU)."""
         cfg = get_config(config_name)
@@ -97,6 +100,9 @@ class Pi05Engine:
     def warmup(self, num_steps: tuple[int, ...] = (10,)) -> float:
         """Compile (and run once) every program a request can need; returns the elapsed ms.
 
+        With E9 this also builds the adaRMS table for each step count (device_call builds it), so
+        no request waits on a table either.
+
         With prompt buckets that's one program per bucket per step count, otherwise the single
         full-length shape. jit keys its cache on input shapes and dtypes, not values, so dummy
         inputs with real shapes and dtypes build exactly the programs real requests reuse:
@@ -127,6 +133,18 @@ class Pi05Engine:
             self._fns[num_steps] = model.make_sample_fn(self.cfg, num_steps, self.options)
         return self._fns[num_steps]
 
+    def _table(self, num_steps: int) -> model.AdaRMSTable | None:
+        """E9's adaRMS table for this step count, built once on first use; None without E9.
+
+        Built by its own small jitted program from the params already on the device, so it
+        costs one pass over the adaRMS kernels per step count, instead of one per denoising step.
+        """
+        if not self.options.precompute_adarms:
+            return None
+        if num_steps not in self._tables:
+            self._tables[num_steps] = model.make_adarms_table_fn(self.cfg, num_steps)(self.params)
+        return self._tables[num_steps]
+
     def device_call(self, inp: ModelInputs, noise: np.ndarray, num_steps: int = 10,
                     bucket: int | None = None) -> Callable[[], jax.Array]:
         """A zero-argument call over inputs already on the device (same contract as openpi_runner.make_device_call).
@@ -138,16 +156,18 @@ class Pi05Engine:
         noise_dev = jax.device_put(jnp.asarray(noise, jnp.float32)[None])
         fn = self._fn(num_steps)
         params = self.params
+        table = self._table(num_steps)
 
         def call() -> jax.Array:
-            return fn(params, inputs, noise_dev)
+            return fn(params, inputs, noise_dev, table)
 
         return call
 
     def model_actions(self, inp: ModelInputs, noise: np.ndarray, num_steps: int = 10) -> np.ndarray:
         """[H, 32] float32 model-space actions (before un-normalizing)."""
         inp = self._prepare(inp)
-        out = self._fn(num_steps)(self.params, model.inputs_from_numpy(inp), jnp.asarray(noise, jnp.float32)[None])
+        out = self._fn(num_steps)(self.params, model.inputs_from_numpy(inp), jnp.asarray(noise, jnp.float32)[None],
+                                  self._table(num_steps))
         return np.asarray(jax.device_get(out))[0].astype(np.float32)
 
     def infer(self, raw_obs: dict, noise: np.ndarray) -> np.ndarray:

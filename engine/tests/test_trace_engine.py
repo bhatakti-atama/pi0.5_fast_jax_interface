@@ -31,3 +31,21 @@ def test_trace_writes_summary_and_traces(tmp_path):
     assert set(r["dynamic_slice"]) == {"num_steps_10", "num_steps_1", "per_step_ms", "prefix_ms"}
     assert len(list((tmp_path / "phase3" / "traces").glob("*/plugins/profile/*/*.trace.json.gz"))) == 2
     assert data["metadata"]["label"] == "t"
+
+
+def test_trace_defaults_are_e9(tmp_path, monkeypatch):
+    from models.pi05.options import VARIANTS
+
+    seen = {}
+
+    class FakeEngine:
+        @staticmethod
+        def load(name, options=None):
+            seen["options"] = options
+            return "engine"
+
+    monkeypatch.setattr(trace_engine, "Pi05Engine", FakeEngine)
+    monkeypatch.setattr(trace_engine, "load_fixtures", lambda path: ([], {}))
+    monkeypatch.setattr(trace_engine, "run", lambda engine, fixtures, label, results_root: label)
+    assert trace_engine.main(["--fixtures", str(tmp_path)]) == "e9-trace-summary"
+    assert seen["options"] == VARIANTS["e9"]

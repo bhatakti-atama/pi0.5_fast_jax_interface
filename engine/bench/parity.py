@@ -33,7 +33,7 @@ def run(argv: list[str] | None = None, results_root: Path = Path("../results")) 
     p.add_argument("--fixtures", required=True, type=Path, help="openpi's fixtures from the same device type")
     p.add_argument("--floor", required=True, type=Path, help="noise-floor JSON giving the tolerance")
     p.add_argument("--label", required=True)
-    p.add_argument("--variant", choices=list(VARIANTS), default="e3", help="engine options (models/pi05/options.py)")
+    p.add_argument("--variant", choices=list(VARIANTS), default="e9", help="engine options (models/pi05/options.py)")
     args = p.parse_args(argv)
 
     fixtures, fx_meta = load_fixtures(args.fixtures)

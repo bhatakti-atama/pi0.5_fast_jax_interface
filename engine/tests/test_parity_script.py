@@ -68,9 +68,9 @@ def test_parity_variant_reaches_engine_and_metadata(tmp_path, monkeypatch):
     assert json.loads(path.read_text())["metadata"]["variant"] == "e0"
 
 
-def test_parity_default_variant_is_e3(tmp_path, monkeypatch):
+def test_parity_default_variant_is_e9(tmp_path, monkeypatch):
     code, data = _run(tmp_path, monkeypatch, offset=0.0)
-    assert data["metadata"]["variant"] == "e3"
+    assert data["metadata"]["variant"] == "e9"
     assert data["metadata"]["buckets_used"] == [32, 64]
 
 

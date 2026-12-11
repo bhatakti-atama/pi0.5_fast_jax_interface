@@ -53,7 +53,7 @@ def test_sweep_first_call_is_a_compile(tmp_path):
 
 
 def test_sweep_default_variants_and_spread_key(tmp_path):
-    assert sweep.DEFAULT_VARIANTS == ["e2", "e3", "e2"]
+    assert sweep.DEFAULT_VARIANTS == ["e3", "e9", "e3"]
     path = sweep.run(tiny_engine(), _fixtures(), floor={"max_abs": 1.0, "rel_l2": 1.0},
                      variants=["e2", "e3", "e2"], iters=2, label="t", results_root=tmp_path)
     r = json.loads(path.read_text())["results"]
@@ -77,5 +77,5 @@ def test_sweep_rejects_unknown_variant_before_loading(tmp_path, monkeypatch):
     monkeypatch.setattr(sweep, "Pi05Engine", FakeEngine)
     with pytest.raises(SystemExit):
         sweep.main(["--config", "tiny", "--fixtures", str(tmp_path), "--floor", str(tmp_path / "f.json"),
-                    "--variants", "e9"], results_root=tmp_path)
+                    "--variants", "e99"], results_root=tmp_path)
     assert loaded == []

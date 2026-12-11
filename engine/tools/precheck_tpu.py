@@ -36,8 +36,15 @@ def lower_config(name: str, num_steps: int, variant: str = "e2", tokens: int | N
         state=spec((1, cfg.action_dim), jnp.float32),
     )
     noise = spec((1, cfg.action_horizon, cfg.action_dim), jnp.float32)
-    fn = model.make_sample_fn(cfg, num_steps, get_options(variant))
-    return fn.trace(params, inputs, noise).lower(lowering_platforms=("tpu",)).as_text()
+    opts = get_options(variant)
+    table = None
+    if opts.precompute_adarms:
+        # E9's table is an argument of the program, so it gets shapes too (see model.AdaRMSTable).
+        w3 = 3 * cfg.expert.width
+        table = model.AdaRMSTable(layers=spec((num_steps, cfg.expert.depth, 2, w3), jnp.bfloat16),
+                                  final=spec((num_steps, w3), jnp.bfloat16))
+    fn = model.make_sample_fn(cfg, num_steps, opts)
+    return fn.trace(params, inputs, noise, table).lower(lowering_platforms=("tpu",)).as_text()
 
 
 def main() -> None:
@@ -50,6 +57,12 @@ def main() -> None:
         for b in get_config(name).token_buckets:
             lower_config(name, 10, "e3", tokens=b)
             print(f"OK  {name} e3 bucket={b} num_steps=10")
+        # E9 adds the adaRMS table argument: lower it at every bucket, and at 1 step (a 1-row table).
+        for b in get_config(name).token_buckets:
+            lower_config(name, 10, "e9", tokens=b)
+            print(f"OK  {name} e9 bucket={b} num_steps=10")
+        lower_config(name, 1, "e9", tokens=200)
+        print(f"OK  {name} e9 bucket=200 num_steps=1")
 
 
 if __name__ == "__main__":
