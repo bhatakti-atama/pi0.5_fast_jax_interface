@@ -1,5 +1,10 @@
 # Colab TPU runbook
 
+> **Just want to reproduce the results?** Use [colab/reproduce.ipynb](../colab/reproduce.ipynb). It clones the
+> repo from GitHub, runs E0 → E2 → E3 → E9 with parity checks, and compares your numbers with the committed
+> ones. It needs no Drive and no openpi install. The sections below are the project's own working runbook,
+> one per phase. They use a tarball uploaded to Google Drive.
+
 Seven parts: [Phase 1](#phase-1--stock-openpi-baseline) (stock openpi baseline),
 [Phase 2](#phase-2--pallas-lab) (the Pallas lab kernels), [Phase 3 / E0](#phase-3--e0-parity-engine)
 (our engine), [Phase 3 / E0 trace](#phase-3--e0-trace-before-e1) (a profile of E0 before E1),

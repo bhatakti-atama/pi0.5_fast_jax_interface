@@ -37,7 +37,7 @@ class Row(NamedTuple):
     per_step_ms: float  # libero
 
 
-def _device(results_root: Path, phase: str, config: str, label: str) -> dict:
+def device_result(results_root: Path, phase: str, config: str, label: str) -> dict:
     path = results_root / phase / f"{DEVICE}-{config}-{label}.json"
     return json.loads(path.read_text())["results"]["device"]
 
@@ -45,8 +45,8 @@ def _device(results_root: Path, phase: str, config: str, label: str) -> dict:
 def load_rows(results_root: Path) -> list[Row]:
     rows = []
     for label, phase, file_label in STEPS:
-        lib = _device(results_root, phase, "pi05_libero", file_label)
-        dro = _device(results_root, phase, "pi05_droid", file_label)
+        lib = device_result(results_root, phase, "pi05_libero", file_label)
+        dro = device_result(results_root, phase, "pi05_droid", file_label)
         rows.append(Row(label, lib["num_steps_10"]["p50"], lib["num_steps_10"]["p99"],
                         dro["num_steps_10"]["p50"], dro["num_steps_10"]["p99"],
                         lib["stage_split"]["prefix_ms"], lib["stage_split"]["per_step_ms"]))
