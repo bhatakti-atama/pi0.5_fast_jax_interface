@@ -47,20 +47,37 @@ def rms_norm(x: jax.Array, scale: jax.Array) -> jax.Array:
     return (normed * (1 + scale)).astype(x.dtype)
 
 
+def ada_modulation(cond: jax.Array, kernel: jax.Array, bias: jax.Array, dtype) -> jax.Array:
+    """The adaRMS Dense layer: time embedding `cond` [B, W] → modulation [B, 3W] in `dtype` (bf16).
+
+    This is the expensive half of adaRMS: it reads a [W, 3W] kernel. Its input depends only on
+    the denoising time, so E9 calls it once per step count, ahead of time (see model.adarms_table).
+    """
+    return jnp.dot(cond.astype(dtype), kernel.astype(dtype)) + bias.astype(dtype)
+
+
+def ada_rms_apply(x: jax.Array, modulation: jax.Array) -> tuple[jax.Array, jax.Array]:
+    """The cheap half of adaRMS: normalize x [B, S, W] and scale/shift it by a given modulation [B, 3W].
+
+    Returns (normed x in x's dtype, gate [B, 1, W]).
+    """
+    dt = x.dtype
+    scale, shift, gate = jnp.split(modulation[:, None, :], 3, axis=-1)
+    var = jnp.mean(jnp.square(x.astype(jnp.float32)), axis=-1, keepdims=True)
+    normed = x * jnp.reciprocal(jnp.sqrt(var + 1e-6))
+    return (normed * (1 + scale) + shift).astype(dt), gate
+
+
 def ada_rms_norm(x: jax.Array, cond: jax.Array, kernel: jax.Array, bias: jax.Array) -> tuple[jax.Array, jax.Array]:
     """openpi adaptive RMSNorm (adaRMS): the denoising time step sets the scale, shift and gate.
 
     A Dense layer (run in x's dtype, bf16) turns the time embedding `cond` [B, W] into
     3 vectors; the normalized x is scaled and shifted by them, and `gate` later scales
     the layer's residual update. That's how every layer of the action expert knows how
-    noisy its input is.
+    noisy its input is. Split into `ada_modulation` + `ada_rms_apply` so E9 can run the
+    first half ahead of time; the math is the same code either way.
     """
-    dt = x.dtype
-    modulation = jnp.dot(cond.astype(dt), kernel.astype(dt)) + bias.astype(dt)
-    scale, shift, gate = jnp.split(modulation[:, None, :], 3, axis=-1)
-    var = jnp.mean(jnp.square(x.astype(jnp.float32)), axis=-1, keepdims=True)
-    normed = x * jnp.reciprocal(jnp.sqrt(var + 1e-6))
-    return (normed * (1 + scale) + shift).astype(dt), gate
+    return ada_rms_apply(x, ada_modulation(cond, kernel, bias, x.dtype))
 
 
 def apply_rope(x: jax.Array, positions: jax.Array, max_wavelength: int = 10_000) -> jax.Array:

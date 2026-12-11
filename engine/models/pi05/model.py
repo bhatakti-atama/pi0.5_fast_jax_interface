@@ -98,6 +98,17 @@ def posemb_sincos(t: jax.Array, dim: int, min_period: float, max_period: float) 
     return jnp.concatenate([jnp.sin(arg), jnp.cos(arg)], axis=-1)
 
 
+def time_cond(params: dict, cfg: Pi05Config, t: jax.Array) -> jax.Array:
+    """Time t [B] → the adaRMS conditioning `cond` [B, W] float32 (sin-cos embedding, then the time MLP).
+
+    Only t goes in: not the images, the prompt or the noisy actions. That's why E9 can
+    precompute everything downstream of it (model.adarms_table).
+    """
+    t_emb = posemb_sincos(t, cfg.expert.width, min_period=4e-3, max_period=4.0)
+    t_emb = jax.nn.silu(_linear(t_emb, params["time_mlp_in"]))  # nnx.swish = silu
+    return jax.nn.silu(_linear(t_emb, params["time_mlp_out"]))
+
+
 def embed_suffix(params: dict, cfg: Pi05Config, x_t: jax.Array, t: jax.Array):
     """Action tokens and the time conditioning for one denoising step.
 
@@ -106,9 +117,7 @@ def embed_suffix(params: dict, cfg: Pi05Config, x_t: jax.Array, t: jax.Array):
     In π0.5 the time doesn't get mixed into the tokens; it goes to every adaRMS norm instead.
     """
     tokens = _linear(x_t, params["action_in"])  # f32: x_t is f32
-    t_emb = posemb_sincos(t, cfg.expert.width, min_period=4e-3, max_period=4.0)
-    t_emb = jax.nn.silu(_linear(t_emb, params["time_mlp_in"]))  # nnx.swish = silu
-    cond = jax.nn.silu(_linear(t_emb, params["time_mlp_out"]))
+    cond = time_cond(params, cfg, t)
     input_mask = jnp.ones(tokens.shape[:2], jnp.bool_)
     # The first action token starts a new attention block: the prefix can't see the actions.
     ar_mask = jnp.array([True] + [False] * (cfg.action_horizon - 1))
@@ -125,6 +134,32 @@ def velocity(params: dict, cfg: Pi05Config, kv_cache, prefix_mask: jax.Array, x_
     positions = jnp.sum(prefix_mask, axis=-1)[:, None] + jnp.cumsum(suffix_mask, axis=-1) - 1
     out = gemma.suffix_forward(params["expert"], cfg.expert, tokens, cond, kv_cache, mask, positions)
     return _linear(out[:, -cfg.action_horizon :], params["action_out"])  # bf16
+
+
+def _continue(time, dt):
+    """The denoising loop's condition: keep stepping while time >= -dt/2 (openpi's float test, robust to rounding)."""
+    return time >= -dt / 2
+
+
+def time_schedule(num_steps: int) -> np.ndarray:
+    """The exact float32 times the denoising loop visits, in order: float32 [num_steps].
+
+    The loop's time is a float32 running sum (1.0, then + dt each step), so the values are
+    not exactly 1.0, 0.9, 0.8, ...: for 10 steps the third is 0.79999995. linspace or
+    1 - i/n would give slightly different times and so a slightly different table. Here we
+    replay the same float32 additions and the same stop test (`_continue`) on the host.
+    """
+    dt32 = np.float32(-1.0 / num_steps)  # the loop's weakly typed Python dt, rounded to float32 as JAX does
+    times = []
+    time = np.float32(1.0)
+    while bool(_continue(time, dt32)):
+        times.append(time)
+        time = np.float32(time + dt32)
+        if len(times) > num_steps:
+            break
+    if len(times) != num_steps:
+        raise ValueError(f"the float32 time carry runs {len(times)} steps, not num_steps={num_steps}")
+    return np.array(times, np.float32)
 
 
 def sample_actions(
@@ -145,7 +180,7 @@ def sample_actions(
 
     def cond(carry):
         _, time = carry
-        return time >= -dt / 2  # float condition, robust to rounding (openpi)
+        return _continue(time, dt)
 
     # openpi's while_loop with a data-dependent float condition (spec §4.3 B5). The E0 trace
     # showed the loop itself costs 0.05 ms on the v5e, so it stays (E1's loop variants were dropped).
